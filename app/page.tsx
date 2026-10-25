@@ -1,0 +1,465 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  AssistantMessage,
+  ChatSession,
+  ClarifyOption,
+  DebugEntry,
+  ImageAttachment,
+  ParsedEvent,
+  Settings,
+  UiErrorAction,
+} from "@/lib/types";
+import { DEFAULT_SETTINGS, isSettingsComplete } from "@/lib/types";
+import {
+  loadOnboarded,
+  loadSettings,
+  saveOnboarded,
+  saveSettings,
+  uid,
+} from "@/lib/storage";
+import { browserTimeZone } from "@/lib/time";
+import { testConnection } from "@/lib/llm";
+import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
+import { messageToCopyText } from "@/lib/markdown";
+import { useChat } from "@/lib/use-chat";
+import Sidebar from "@/components/Sidebar";
+import Composer, { type ComposerSeed } from "@/components/Composer";
+import MessageList from "@/components/MessageList";
+import EventEditDialog from "@/components/EventEditDialog";
+import OnboardingWizard from "@/components/OnboardingWizard";
+import SettingsDialog from "@/components/SettingsDialog";
+import DebugPanel from "@/components/DebugPanel";
+import Toast, { type ToastItem } from "@/components/Toast";
+import ImportGuideDialog from "@/components/ImportGuideDialog";
+import styles from "./page.module.css";
+
+const QUICK_EXAMPLES = [
+  { icon: "📷", title: "课件截图", text: "帮我把这张课件里的课程安排整理成日程" },
+  { icon: "💬", title: "群聊通知", text: "把这条群通知里的会议和截止时间整理成日程" },
+  { icon: "✍️", title: "口头安排", text: "下周三下午 2 点和导师开会，周四晚上 7 点排练，提醒我提前 15 分钟" },
+];
+
+function newEventTemplate(timeZone: string): ParsedEvent {
+  const start = new Date();
+  start.setMinutes(start.getMinutes() + 60, 0, 0);
+  const end = new Date(start.getTime() + 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const toIso = (d: Date) => {
+    const offset = -d.getTimezoneOffset();
+    const sign = offset >= 0 ? "+" : "-";
+    const abs = Math.abs(offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours(),
+    )}:${pad(d.getMinutes())}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+  };
+  return {
+    id: "",
+    title: "",
+    startAt: toIso(start),
+    endAt: toIso(end),
+    allDay: false,
+    timeZone,
+    location: null,
+    locationMapUrl: null,
+    reminderMinutes: 15,
+    rrule: null,
+    rruleInferred: false,
+    confidence: { title: 1, start: 1, end: 1, location: 1, rrule: 1 },
+    inferred: { start: false, end: false, location: false, rrule: false },
+    imageIndex: -1,
+    needsConfirm: false,
+    defaultChecked: true,
+    sourceText: null,
+  };
+}
+
+export default function HomePage() {
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showImportGuide, setShowImportGuide] = useState(false);
+  const [importFileName, setImportFileName] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
+  const [debugEnabled, setDebugEnabled] = useState(false);
+  const [editing, setEditing] = useState<{
+    messageId: string;
+    event: ParsedEvent;
+    isNew: boolean;
+  } | null>(null);
+  const [seed, setSeed] = useState<ComposerSeed | null>(null);
+  const seedNonce = useRef(0);
+  const composerFocusRef = useRef<HTMLDivElement>(null);
+
+  const showToast = useCallback(
+    (message: string, kind: "info" | "success" | "error" = "info", actionLabel?: string, onAction?: () => void) => {
+      setToast({ id: uid("t"), message, kind, actionLabel, onAction });
+    },
+    [],
+  );
+
+  const debugLog = useCallback((label: string, detail: string) => {
+    setDebugEntries((prev) => [
+      ...prev.slice(-299),
+      { id: uid("d"), at: Date.now(), label, detail },
+    ]);
+  }, []);
+
+  const chat = useChat({ settings, onDebug: debugLog, onToast: showToast });
+
+  /* ---------- 初始化：读取本地设置 / 是否已看过向导 / debug 开关 ---------- */
+  useEffect(() => {
+    const saved = loadSettings();
+    setSettings(saved);
+    setSettingsLoaded(true);
+    const onboarded = loadOnboarded();
+    if (!onboarded) setShowOnboarding(true);
+    setDebugEnabled(new URLSearchParams(window.location.search).get("debug") === "1");
+  }, []);
+
+  /* ---------- 设置 ---------- */
+  const persistSettings = useCallback((next: Settings) => {
+    setSettings(next);
+    saveSettings(next);
+    saveOnboarded();
+  }, []);
+
+  const handleSettingsSave = useCallback(
+    (next: Settings) => {
+      persistSettings(next);
+      setShowSettings(false);
+      setShowOnboarding(false);
+      showToast("设置已保存到本机", "success");
+    },
+    [persistSettings, showToast],
+  );
+
+  const handleOnboardingSave = useCallback(
+    (next: Settings) => {
+      persistSettings(next);
+      setShowOnboarding(false);
+      showToast("配置完成，开始解析吧", "success");
+    },
+    [persistSettings, showToast],
+  );
+
+  const handleOnboardingSkip = useCallback(() => {
+    saveOnboarded();
+    setShowOnboarding(false);
+    showToast("未配置 Key，先看看示例效果", "info");
+  }, [showToast]);
+
+  const handleClearKey = useCallback(() => {
+    const next = { ...settings, apiKey: "" };
+    setSettings(next);
+    saveSettings(next);
+    showToast("已清除本机 Key", "success");
+  }, [settings, showToast]);
+
+  const handleTest = useCallback(async (candidate: Settings) => {
+    const result = await testConnection(candidate);
+    if (result.ok) {
+      return { ok: true, message: `连接成功（${result.ms}ms）` };
+    }
+    return { ok: false, message: result.error.message };
+  }, []);
+
+  /* ---------- 发送 / 追问 / 重试 ---------- */
+  const handleSend = useCallback(
+    (input: { text: string; images: ImageAttachment[] }) => {
+      void chat.sendMessage(input);
+    },
+    [chat],
+  );
+
+  const handleAnswerClarify = useCallback(
+    (messageId: string, option: ClarifyOption) => {
+      void chat.answerClarify(messageId, option);
+    },
+    [chat],
+  );
+
+  const handleRetry = useCallback(
+    (userMessageId: string, assistantMessageId: string) => {
+      void chat.retry(userMessageId, assistantMessageId);
+    },
+    [chat],
+  );
+
+  /* ---------- 复制 / 导出 ---------- */
+  const handleCopy = useCallback(
+    (message: AssistantMessage) => {
+      const text = messageToCopyText(message);
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => showToast("已复制 Markdown 表格", "success"))
+        .catch(() => showToast("复制失败，请手动选择表格内容", "error"));
+    },
+    [showToast],
+  );
+
+  const handleExport = useCallback(
+    async (message: AssistantMessage) => {
+      const checked = (message.events ?? []).filter((e) =>
+        (message.checkedIds ?? []).includes(e.id),
+      );
+      if (checked.length === 0) {
+        showToast("请先勾选至少一条日程", "error");
+        return;
+      }
+      const ics = buildIcs(checked);
+      const fileName = icsFileName();
+      const ok = downloadIcsFile(ics, fileName);
+      if (!ok) {
+        try {
+          await navigator.clipboard.writeText(ics);
+          showToast("浏览器不支持自动下载，已复制 .ics 内容到剪贴板", "info");
+        } catch {
+          showToast("导出失败：浏览器不支持下载，也不支持复制", "error");
+        }
+        return;
+      }
+      setImportFileName(fileName);
+      setShowImportGuide(true);
+    },
+    [showToast],
+  );
+
+  /* ---------- 表格编辑 ---------- */
+  const handleEditEvent = useCallback((messageId: string, event: ParsedEvent) => {
+    setEditing({ messageId, event, isNew: false });
+  }, []);
+
+  const handleAddEvent = useCallback((messageId: string) => {
+    setEditing({ messageId, event: newEventTemplate(browserTimeZone()), isNew: true });
+  }, []);
+
+  const handleSaveEvent = useCallback(
+    (event: ParsedEvent) => {
+      if (!editing) return;
+      chat.saveEvent(editing.messageId, event, editing.isNew);
+      setEditing(null);
+      showToast(editing.isNew ? "已新增一条日程" : "日程已更新", "success");
+    },
+    [chat, editing, showToast],
+  );
+
+  const handleDeleteEvent = useCallback(
+    (messageId: string, eventId: string) => {
+      chat.deleteEvent(messageId, eventId);
+    },
+    [chat],
+  );
+
+  /* ---------- 错误动作 ---------- */
+  const handleErrorAction = useCallback(
+    (action: UiErrorAction | undefined, message: AssistantMessage, userMessageId: string | null) => {
+      if (!action) return;
+      if (action === "configure" || action === "settings") {
+        setShowSettings(true);
+      } else if (action === "retry" && userMessageId) {
+        void chat.retry(userMessageId, message.id);
+      } else if (action === "copy" && message.error?.raw) {
+        void navigator.clipboard.writeText(message.error.raw);
+        showToast("原始响应已复制", "success");
+      } else if (action === "text_only") {
+        composerFocusRef.current?.querySelector("textarea")?.focus();
+      }
+    },
+    [chat, showToast],
+  );
+
+  const handleQuickExample = useCallback((text: string) => {
+    seedNonce.current += 1;
+    setSeed({ text, nonce: seedNonce.current });
+  }, []);
+
+  const activeSession: ChatSession | null = chat.activeSession;
+  const configured = isSettingsComplete(settings);
+  const hasMessages = Boolean(activeSession && activeSession.messages.length > 0);
+
+  return (
+    <div className={styles.app}>
+      <Sidebar
+        sessions={chat.sessions}
+        activeSessionId={chat.activeSessionId}
+        configured={configured}
+        model={settings.model}
+        open={sidebarOpen}
+        onSelect={chat.selectSession}
+        onNew={() => {
+          chat.createSession();
+          setSidebarOpen(false);
+        }}
+        onDelete={chat.deleteSession}
+        onOpenSettings={() => setShowSettings(true)}
+        onClose={() => setSidebarOpen(false)}
+      />
+
+      <main className={styles.main}>
+        <header className={styles.header}>
+          <button
+            type="button"
+            className={`btn btn-icon btn-ghost ${styles.menuBtn}`}
+            aria-label="打开会话列表"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+          <div className={styles.headerTitle}>
+            <strong>{activeSession?.title ?? "日程 Agent"}</strong>
+            <span className={styles.headerSub}>
+              {configured ? `模型：${settings.model}` : "示例模式 · 未配置 Key"}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${styles.headerBtn}`}
+            data-testid="open-settings"
+            onClick={() => setShowSettings(true)}
+          >
+            设置
+          </button>
+        </header>
+
+        <div className={styles.scrollArea} ref={composerFocusRef}>
+          {!hasMessages ? (
+            <section className={styles.hero}>
+              <div className={styles.heroBadge}>M0 · Web demo</div>
+              <h1 className={styles.heroTitle}>把截图变成日历里的日程</h1>
+              <p className={styles.heroSub}>
+                上传课件照片、课程表、群聊截图，或直接说一句话。模型解析成结构化日程，你确认后导出
+                <code>.ics</code>，一键导入系统日历。
+              </p>
+              <div className={styles.heroGrid}>
+                {QUICK_EXAMPLES.map((example) => (
+                  <button
+                    key={example.title}
+                    type="button"
+                    className={styles.heroCard}
+                    onClick={() => handleQuickExample(example.text)}
+                  >
+                    <span className={styles.heroCardIcon} aria-hidden>
+                      {example.icon}
+                    </span>
+                    <span className={styles.heroCardTitle}>{example.title}</span>
+                    <span className={styles.heroCardText}>{example.text}</span>
+                  </button>
+                ))}
+              </div>
+              <div className={styles.heroSteps}>
+                <span>① 上传 / 输入</span>
+                <span>→</span>
+                <span>② 解析成表格</span>
+                <span>→</span>
+                <span>③ 勾选导出 .ics</span>
+              </div>
+              {!configured && (
+                <div className={styles.heroNotice}>
+                  还没有配置模型？
+                  <button type="button" className={styles.linkBtn} onClick={() => setShowOnboarding(true)}>
+                    去配置（BYO Key，只存本机）
+                  </button>
+                  <span>· 也可以先看示例表格</span>
+                </div>
+              )}
+            </section>
+          ) : (
+            <MessageList
+              session={activeSession!}
+              settings={settings}
+              busy={chat.busy}
+              onCopy={handleCopy}
+              onExport={handleExport}
+              onToggleCheck={(messageId, eventId, checked) =>
+                chat.toggleCheck(messageId, eventId, checked)
+              }
+              onToggleAll={(messageId, checked) => chat.toggleAll(messageId, checked)}
+              onEditEvent={handleEditEvent}
+              onDeleteEvent={handleDeleteEvent}
+              onAddEvent={handleAddEvent}
+              onAnswerClarify={handleAnswerClarify}
+              onRetry={handleRetry}
+              onErrorAction={handleErrorAction}
+              onCancel={chat.cancel}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+          )}
+        </div>
+
+        <div className={styles.composerArea}>
+          <Composer
+            disabled={chat.busy}
+            longEdge={settings.imageLongEdge}
+            seed={seed}
+            onSend={handleSend}
+            onToast={(message, kind) => showToast(message, kind)}
+            onDebug={debugLog}
+          />
+        </div>
+      </main>
+
+      {settingsLoaded && showOnboarding && (
+        <OnboardingWizard
+          open
+          initial={settings}
+          onSave={handleOnboardingSave}
+          onSkip={handleOnboardingSkip}
+          onTest={handleTest}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsDialog
+          open
+          settings={settings}
+          onClose={() => setShowSettings(false)}
+          onSave={handleSettingsSave}
+          onClearKey={handleClearKey}
+          onTest={handleTest}
+        />
+      )}
+
+      {editing && (
+        <EventEditDialog
+          open
+          event={editing.event}
+          timeZone={browserTimeZone()}
+          isNew={editing.isNew}
+          onClose={() => setEditing(null)}
+          onSave={handleSaveEvent}
+          onDelete={(eventId) => {
+            chat.deleteEvent(editing.messageId, eventId);
+            setEditing(null);
+          }}
+        />
+      )}
+
+      <ImportGuideDialog
+        open={showImportGuide}
+        fileName={importFileName}
+        onClose={() => setShowImportGuide(false)}
+        onCopyFallback={() => {
+          if (importFileName) {
+            void navigator.clipboard.writeText(
+              `将 ${importFileName} 导入系统日历：Android 文件管理器 → 点开 .ics；iOS 文件/邮件 → 点开 .ics → 添加到日历；Google Calendar → 设置 → 导入；Outlook → 文件 → 导入 iCalendar。`,
+            );
+            showToast("导入说明已复制", "success");
+          }
+        }}
+      />
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
+
+      {debugEnabled && (
+        <DebugPanel entries={debugEntries} onClear={() => setDebugEntries([])} />
+      )}
+    </div>
+  );
+}

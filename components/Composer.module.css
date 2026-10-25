@@ -1,0 +1,132 @@
+.composer {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  padding: 10px 12px 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-md);
+}
+
+.dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.hint {
+  padding: 2px 6px 6px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 4px 8px;
+}
+
+.thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.thumbRemove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumbRemove:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.attach {
+  flex: none;
+  color: var(--fg-secondary);
+  margin-bottom: 1px;
+}
+
+.textarea {
+  flex: 1;
+  min-height: 40px;
+  max-height: 168px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  padding: 9px 2px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.textarea::placeholder {
+  color: var(--fg-muted);
+}
+
+.send {
+  flex: none;
+  min-width: 68px;
+  height: 38px;
+  margin-bottom: 1px;
+}
+
+.footnote {
+  display: flex;
+  justify-content: center;
+  padding: 6px 6px 0;
+  font-size: 11px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .composer {
+    border-radius: var(--radius-lg);
+    padding: 8px 10px 6px;
+  }
+
+  .footnote {
+    display: none;
+  }
+
+  .send {
+    min-width: 60px;
+    height: 36px;
+  }
+}

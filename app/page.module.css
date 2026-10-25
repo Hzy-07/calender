@@ -1,0 +1,253 @@
+.app {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.header {
+  height: var(--header-height);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(8px);
+  z-index: 10;
+}
+
+.menuBtn {
+  display: none;
+  flex: none;
+  color: var(--fg-secondary);
+}
+
+.headerTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.headerTitle strong {
+  font-size: 14.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerSub {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerBtn {
+  margin-left: auto;
+  flex: none;
+}
+
+.scrollArea {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+.composerArea {
+  flex: none;
+  padding: 8px 20px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--bg) 65%, transparent);
+}
+
+/* ---------------- 空状态 Hero ---------------- */
+
+.hero {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 7vh 20px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: fadeUp 0.25s ease;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.heroBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px;
+  padding: 4px 12px;
+  margin-bottom: 18px;
+}
+
+.heroTitle {
+  margin: 0 0 12px;
+  font-size: clamp(26px, 4.2vw, 36px);
+  line-height: 1.25;
+  letter-spacing: -0.5px;
+  font-weight: 700;
+}
+
+.heroSub {
+  max-width: 580px;
+  margin: 0 0 30px;
+  color: var(--fg-secondary);
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+.heroSub code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.heroGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 26px;
+}
+
+.heroCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.heroCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.heroCardIcon {
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+
+.heroCardTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.heroCardText {
+  font-size: 12px;
+  color: var(--fg-muted);
+  line-height: 1.55;
+}
+
+.heroSteps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.heroNotice {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  padding: 10px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+}
+
+.linkBtn {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.linkBtn:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .menuBtn {
+    display: flex;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero {
+    padding: 5vh 16px 30px;
+  }
+
+  .heroGrid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .heroCard {
+    padding: 13px 14px;
+  }
+
+  .heroCardText {
+    font-size: 11.5px;
+  }
+
+  .heroSteps {
+    display: none;
+  }
+
+  .heroSub {
+    font-size: 13.5px;
+    margin-bottom: 22px;
+  }
+
+  .header {
+    padding: 0 12px;
+  }
+
+  .composerArea {
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -1,0 +1,277 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 24px 20px 8px;
+}
+
+.messageBlock {
+  animation: appear 0.18s ease;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.timeRow {
+  text-align: right;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  padding: 3px 4px 0;
+}
+
+.userRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userBubble {
+  max-width: min(78%, 620px);
+  background: var(--accent);
+  color: #fff;
+  border-radius: 16px 16px 4px 16px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.userText {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.muted {
+  opacity: 0.8;
+}
+
+.userImages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.userImages:only-child {
+  margin-bottom: 0;
+}
+
+.userImage {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  display: block;
+}
+
+.assistantRow {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--accent), #7c5cff);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  margin-top: 2px;
+  box-shadow: var(--shadow-sm);
+}
+
+.avatarError {
+  background: var(--danger);
+}
+
+.assistantBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.pendingCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.pendingText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pendingText strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pendingMeta {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.errorCard {
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.errorTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+
+.errorMessage {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  color: var(--fg-secondary);
+  line-height: 1.6;
+}
+
+.errorActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rawBlock {
+  margin: 10px 0 0;
+  padding: 10px;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--fg-secondary);
+}
+
+.sampleBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+}
+
+.linkBtn {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 0;
+  margin-left: 4px;
+}
+
+.linkBtn:hover {
+  text-decoration: underline;
+}
+
+.assistantMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 2px 0;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.metaActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sourceDetails {
+  font-size: 11.5px;
+}
+
+.sourceDetails summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  user-select: none;
+}
+
+.sourceDetails ul {
+  margin: 8px 0 0;
+  padding: 8px 12px 8px 24px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-width: 560px;
+}
+
+.sourceDetails li {
+  margin-bottom: 4px;
+  line-height: 1.55;
+  color: var(--fg-secondary);
+}
+
+.sourceDetails li strong {
+  display: block;
+  color: var(--fg);
+  font-size: 11.5px;
+}
+
+.bottomAnchor {
+  height: 4px;
+}
+
+@media (max-width: 640px) {
+  .list {
+    padding: 16px 12px 4px;
+    gap: 18px;
+  }
+
+  .userBubble {
+    max-width: 86%;
+  }
+
+  .avatar {
+    width: 26px;
+    height: 26px;
+    font-size: 10px;
+  }
+
+  .assistantRow {
+    gap: 8px;
+  }
+}

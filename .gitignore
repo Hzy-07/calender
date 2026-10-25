@@ -5,3 +5,15 @@ Thumbs.db
 # Local scratch
 _src/
 *.log
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# E2E artifacts（截图/下载可重新生成）
+e2e/artifacts/
