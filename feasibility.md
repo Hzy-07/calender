@@ -14,7 +14,7 @@
 2. **iOS 写入没问题（iOS 17 写权限可静默落库），卡点在取图**：系统不提供截屏事件，只能前台读相册或走分享扩展。更麻烦的是苹果智能视觉已把「截屏/拍传单→加到日历」做成系统级入口，第三方再做同款属于替代而非创新。
 3. **HarmonyOS 写入体验最顺，但要从零建 ArkTS 技术栈**，日历类目审核与生成式 AI 资质门槛更高，投入产出比最差，应放到最后。
 4. **唯一的商业红线**：BYO key 在三端商店政策里都没有被明文禁止；但「默认额度＋付费充值」在 Play 与 App Store 必须走官方内购，不能接外部支付。
-5. **建议：分两段立项**——先用 Web demo（开源轻量 chatbox + 系统提示词）验证「图片/文字→结构化日程→用户确认」，再由 **Android 单端完成写入**，范围压到「分享/选图→解析→确认→写入」；把「免确认」留给取得数据后验证的 v2 差异化。
+5. **建议：分两段立项**——先用 Web demo（开源轻量 chatbox，已选定 NextChat v2.16.1/MIT + 系统提示词）验证「图片/文字→结构化日程→用户确认」，再由 **Android 单端完成写入**，范围压到「分享/选图→解析→确认→写入」；把「免确认」留给取得数据后验证的 v2 差异化。
 
 ## 二、三端日历写入与数据来源能力边界
 
@@ -64,7 +64,7 @@ Calendar Kit 自 API 10 提供 `calendarManager`，写入需 `ohos.permission.WR
 
 ## 六、MVP 建议
 
-**Web demo 最小可行范围**：开源轻量 chatbox（项目待选型）＋系统提示词，输入图片/文字 → 结构化日程 JSON → 聊天式预览与勾选确认；不写日历（浏览器没有系统日历写入能力），确认结果交给 Android 端写入。
+**Web demo 最小可行范围**：开源轻量 chatbox（已选定 NextChat v2.16.1，MIT，见 [docs/chatbox-selection.md](./docs/chatbox-selection.md)）＋系统提示词，输入图片/文字 → 结构化日程 JSON → 聊天式预览与勾选确认；不写日历（浏览器没有系统日历写入能力），确认结果交给 Android 端写入。
 
 **Android 最小可行范围**：系统分享/相册选图（Photo Picker）→ 上传解析 → 结构化预览（时间、地点、提醒可编辑）→ `WRITE_CALENDAR` 直接写入；写入失败或无可用日历时退回 `INSERT` Intent 让用户保存。BYO key 端侧加密存储＋默认额度按账号限额。不做截屏、不做后台常驻。
 
@@ -79,7 +79,7 @@ Calendar Kit 自 API 10 提供 `calendarManager`，写入需 `ohos.permission.WR
 - HarmonyOS 权限等级/ACL 明细、Calendar Kit 与 HarmonyOS 版本映射：官方权限表未取到全文。
 - 华为应用市场审核指南具体条款号（日历类目、生成式 AI 要求）：仅二手整理。
 - Fantastical、Reclaim.ai 当前定价数字：官方页未展开价格表。
-- 开源轻量 chatbox 的具体选型（许可、维护活跃度、安全实现）：尚未确定，已列入 PRD 开放问题。
+- ~~开源轻量 chatbox 的具体选型（许可、维护活跃度、安全实现）：尚未确定，已列入 PRD 开放问题。~~ 已闭合（2026-10-25）：选定 NextChat v2.16.1（MIT），另两家 MIT 候选 LibreChat / big-AGI 列为备选；详见 [docs/chatbox-selection.md](./docs/chatbox-selection.md)。
 
 ## 附：来源清单
 
@@ -102,3 +102,7 @@ Calendar Kit 自 API 10 提供 `calendarManager`，写入需 `ohos.permission.WR
 - TickTick 升级/定价页 —— https://beta.ticktick.com/upgrade —— 2026-10-25
 - Fantastical 官方页 —— https://flexibits.com/fantastical —— 2026-10-25
 - Reclaim.ai 定价页 —— https://reclaim.ai/pricing —— 2026-10-25
+- NextChat（Web demo 选定前端底座，MIT） —— https://github.com/ChatGPTNextWeb/NextChat —— 2026-10-25
+- NextChat LICENSE 原文 —— https://raw.githubusercontent.com/ChatGPTNextWeb/NextChat/main/LICENSE —— 2026-10-25
+- LibreChat（MIT，备选） —— https://github.com/LibreChat-AI/LibreChat —— 2026-10-25
+- big-AGI（MIT，备选） —— https://github.com/enricoros/big-AGI —— 2026-10-25

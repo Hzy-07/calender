@@ -6,8 +6,9 @@
 
 | 文档 | 说明 |
 | --- | --- |
-| [PRD.md](./PRD.md) | 项目需求文档（v0.2 草案，2026-10-25） |
+| [PRD.md](./PRD.md) | 项目需求文档（v0.2.1 草案，2026-10-25） |
 | [feasibility.md](./feasibility.md) | 三端（Android / iOS / HarmonyOS）可行性调研与竞品矩阵（2026-10-25） |
+| [docs/chatbox-selection.md](./docs/chatbox-selection.md) | Web demo 前端底座选型：仅限 MIT 协议，选定 NextChat v2.16.1（2026-10-25） |
 
 ## 一句话结论
 
@@ -15,5 +16,5 @@
 
 ## 当前状态
 
-- 阶段：需求评审中（v0.2）
+- 阶段：需求评审中（v0.2.1）；Web demo 前端底座已定：NextChat v2.16.1（MIT，锁定版本）
 - 代码：暂无（Web demo 已立项，尚未开工）
