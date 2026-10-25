@@ -6,14 +6,14 @@
 
 | 文档 | 说明 |
 | --- | --- |
-| [PRD.md](./PRD.md) | 项目需求文档（v0.1 草案，2026-10-25） |
+| [PRD.md](./PRD.md) | 项目需求文档（v0.2 草案，2026-10-25） |
 | [feasibility.md](./feasibility.md) | 三端（Android / iOS / HarmonyOS）可行性调研与竞品矩阵（2026-10-25） |
 
 ## 一句话结论
 
-Android 是唯一能做到「给图 → 自动解析 → 直接写入系统日历」的平台（`WRITE_CALENDAR` 授权后静默写入）；iOS 写入可行但取图受限；HarmonyOS 需 ArkTS 原生重写，成本最高。首期只做 Android。
+取图需要用户主动发送。Android 可以 1-click 写入（`WRITE_CALENDAR` 授权后静默写入）；iOS 写入可行；HarmonyOS 侧载需要开发者账号。首期只做 Web demo 和 Android：Web demo 做到解析 + 预览确认（浏览器没有系统日历写入能力），写入由 Android 完成。
 
 ## 当前状态
 
-- 阶段：需求评审中（v0.1）
-- 代码：暂无（本期只做调研与需求）
+- 阶段：需求评审中（v0.2）
+- 代码：暂无（Web demo 已立项，尚未开工）
