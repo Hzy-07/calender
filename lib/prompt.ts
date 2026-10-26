@@ -63,6 +63,8 @@ export interface BuildMessagesOptions {
   imageIndex: number;
   imageTotal: number;
   timeZone: string;
+  /** 当前时间锚点：没有它，「下周三」这类相对日期只能靠模型瞎猜（默认 new Date()） */
+  now?: Date;
   /** 回答 missing_time 追问时追加的上下文 */
   answer?: string;
   /** 已追问次数：≥1 时明确禁止再次 clarify */
@@ -71,10 +73,33 @@ export interface BuildMessagesOptions {
   repairHint?: string;
 }
 
+/** 当前时间行：2026-10-26 12:38（Asia/Shanghai，周一） */
+export function formatNow(now: Date, timeZone: string): string {
+  const tz = timeZone?.trim() || "Asia/Shanghai";
+  let dateText = "";
+  let weekday = "";
+  try {
+    dateText = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(now);
+    weekday = new Intl.DateTimeFormat("zh-CN", { timeZone: tz, weekday: "long" }).format(now);
+  } catch {
+    dateText = now.toISOString().slice(0, 16).replace("T", " ");
+  }
+  return `当前时间：${dateText}（${tz}${weekday ? `，${weekday}` : ""}）`;
+}
+
 function buildUserText(opts: BuildMessagesOptions): string {
   const lines: string[] = [];
   const text = opts.text?.trim() ?? "";
   if (text) lines.push(text);
+  lines.push(formatNow(opts.now ?? new Date(), opts.timeZone));
 
   const hasImage = Boolean(opts.imageDataUrl);
   if (hasImage) {

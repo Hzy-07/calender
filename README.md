@@ -34,6 +34,6 @@ pnpm build      # 生产构建
 
 - 阶段：**M0 Web demo 已实现并通过验证**（2026-10-26）
 - 代码：`app/` + `components/` + `lib/` + `tests/` + `e2e/`；纯前端 BYO Key，无服务端/账号/额度，无第三方 UI 库
-- 验证：单测 85 用例全绿；E2E 17/17 场景通过（图片压缩、多图、追问、6 类错误、示例模式、移动端、调试面板）；生产构建 First Load JS 142 kB，首屏约 390 ms；图片压缩平均 152 ms/张
+- 验证：单测 95 用例全绿；E2E 17/17 场景通过（图片压缩、多图、追问、6 类错误、示例模式、移动端、调试面板）；生产构建 First Load JS 142 kB，首屏约 390 ms；图片压缩平均 152 ms/张
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

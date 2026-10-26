@@ -20,7 +20,7 @@ const parseEnvelopeMock = vi.mocked(parseEnvelope);
 const SETTINGS: Settings = {
   baseUrl: "https://api.example.com/v1/",
   apiKey: "sk-test-key",
-  model: "mimo-2.6-flash",
+  model: "mimo-v2.6-flash",
   imageLongEdge: 768,
 };
 
@@ -119,10 +119,25 @@ describe("requestChatCompletion", () => {
     expect(headers["Content-Type"]).toBe("application/json");
 
     const body = bodyOf(init);
-    expect(body.model).toBe("mimo-2.6-flash");
+    expect(body.model).toBe("mimo-v2.6-flash");
     expect(body.temperature).toBe(0.1);
     expect(body.max_tokens).toBe(4096);
     expect(body.stream).toBe(false);
+    // MiMo 端点显式关闭深度思考，避免思考 token 吃掉 max_tokens
+    expect(body.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("非 MiMo 端点不追加 thinking 字段", async () => {
+    const fetchMock = makeFetch(async () => jsonResponse(completionBody("hello")));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await requestChatCompletion({
+      settings: { ...SETTINGS, model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1" },
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    const { init } = lastCall(fetchMock);
+    expect(bodyOf(init).thinking).toBeUndefined();
   });
 
   it("content 为分片数组时只拼接 text 部分", async () => {

@@ -7,6 +7,7 @@
 
 import { useEffect, useId, useRef, useState, type JSX } from "react";
 import type { Settings } from "@/lib/types";
+import ModelField from "./ModelField";
 import styles from "./OnboardingWizard.module.css";
 
 export interface OnboardingWizardProps {
@@ -344,32 +345,18 @@ export default function OnboardingWizard({
             )}
           </div>
 
-          <div className="field">
-            <label htmlFor={modelId}>模型名</label>
-            <input
-              id={modelId}
-              ref={modelRef}
-              data-testid="onboarding-model"
-              className={`input ${styles.input} ${errors.model ? styles.invalid : ""}`}
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="mimo-2.6-flash"
-              value={model}
-              aria-invalid={errors.model ? true : undefined}
-              aria-describedby={errors.model ? modelErrId : `${uid}-model-hint`}
-              onChange={(event) => handleEdit("model", event.target.value)}
-            />
-            {errors.model ? (
-              <p id={modelErrId} className={styles.errorText} role="alert">
-                {errors.model}
-              </p>
-            ) : (
-              <p id={`${uid}-model-hint`} className="hint">
-                需支持图片输入（视觉/全模态），默认 mimo-2.6-flash。
-              </p>
-            )}
-          </div>
+          <ModelField
+            inputId={modelId}
+            testId="onboarding-model"
+            baseUrl={baseUrl}
+            apiKey={apiKey}
+            value={model}
+            inputRef={modelRef}
+            error={errors.model}
+            errorId={modelErrId}
+            hintId={`${uid}-model-hint`}
+            onChange={(value) => handleEdit("model", value)}
+          />
 
           <div className={styles.statusRow}>
             <button

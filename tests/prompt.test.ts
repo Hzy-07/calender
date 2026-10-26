@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMessages,
   buildSystemPrompt,
+  formatNow,
   type LlmContentPart,
   type LlmMessage,
 } from "../lib/prompt";
@@ -87,7 +88,9 @@ describe("buildMessages", () => {
     expect(messages[0].content).toContain("Asia/Shanghai");
 
     const user = userMessage(messages);
-    expect(user.content).toBe("下周三 14:00 开会");
+    expect(typeof user.content).toBe("string");
+    expect(user.content).toContain("下周三 14:00 开会");
+    expect(user.content).toContain("当前时间：");
   });
 
   it("带图：user content 为 text + image_url 分片，并带图片序号", () => {
@@ -185,5 +188,27 @@ describe("buildMessages", () => {
     expect(text).toContain("当前图片序号：1，共 1 张");
     expect(text).toContain("本次不得再返回 clarify");
     expect(text).toContain("缺少 events");
+  });
+});
+describe("当前时间锚点", () => {
+  it("user 消息带上当前时间，供模型解析「下周三」这类相对日期", () => {
+    const messages = buildMessages({
+      text: "下周三下午 2 点和导师开会",
+      imageIndex: -1,
+      imageTotal: 0,
+      timeZone: "Asia/Shanghai",
+      now: new Date("2026-10-26T04:00:00+08:00"),
+    });
+    const text = textOf(userMessage(messages));
+    expect(text).toContain("当前时间：");
+    expect(text).toContain("Asia/Shanghai");
+    expect(text).toContain("2026/10/26");
+    expect(text).toContain("星期一");
+  });
+
+  it("formatNow 在非法时区时也能给出 ISO 兜底", () => {
+    const line = formatNow(new Date("2026-10-26T04:00:00Z"), "Not/AZone");
+    expect(line).toContain("当前时间：");
+    expect(line).toMatch(/2026[/-]10[/-]26/);
   });
 });

@@ -44,12 +44,25 @@ export function loadSettings(): Settings {
   return {
     baseUrl: typeof saved.baseUrl === "string" ? saved.baseUrl : DEFAULT_SETTINGS.baseUrl,
     apiKey: typeof saved.apiKey === "string" ? saved.apiKey : "",
-    model: typeof saved.model === "string" ? saved.model : DEFAULT_SETTINGS.model,
+    model: fixLegacyModel(typeof saved.model === "string" ? saved.model : DEFAULT_SETTINGS.model),
     imageLongEdge:
       longEdge === 512 || longEdge === 768 || longEdge === 1024 || longEdge === 0
         ? longEdge
         : DEFAULT_SETTINGS.imageLongEdge,
   };
+}
+
+/**
+ * 旧版本把示例模型名写进了 localStorage（如 `mimo-2.6-flash`），
+ * 服务商会回 400 Unsupported model。这里按官方 /models 的真实 id 纠正一次。
+ */
+const LEGACY_MODEL_IDS: Record<string, string> = {
+  "mimo-2.6-flash": "mimo-v2.6-flash",
+  "mimo-2.6-pro": "mimo-v2.6-pro",
+};
+
+function fixLegacyModel(model: string): string {
+  return LEGACY_MODEL_IDS[model] ?? model;
 }
 
 export function saveSettings(settings: Settings): void {

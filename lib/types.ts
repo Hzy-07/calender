@@ -110,7 +110,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   baseUrl: "https://api.xiaomimimo.com/v1",
   apiKey: "",
-  model: "mimo-2.6-flash",
+  /** 不预制模型名：由 GET {baseUrl}/models 拉取后选择，也允许手动填写 */
+  model: "",
   imageLongEdge: 768,
 };
 

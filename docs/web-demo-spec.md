@@ -16,7 +16,7 @@
 ### 2.1 首次使用
 
 1. 打开页面 → 直接进入对话页（不落 Landing）。
-2. 首启向导（1 屏）：填写 `Base URL` / `API Key` / `模型名`（默认 `mimo-2.6-flash`）→ 测试连接（可选，发一个极小的文本请求）→ 保存。M0 不弹第三方告知（D20），页面底部仅保留一行说明文案。
+2. 首启向导（1 屏）：填写 `Base URL` / `API Key` →（自动）从 `GET {Base URL}/models` 拉取模型名下拉选择 → 测试连接（可选，发一个极小的文本请求）→ 保存。M0 不弹第三方告知（D20），页面底部仅保留一行说明文案。
 3. 进入对话页，输入区上方显示示例提示「试试上传一张课件截图或课程表」。
 
 ### 2.2 主路径（图片）
@@ -112,9 +112,13 @@ M0 不做：上传前第三方告知弹窗（D20，公网前补）、账号、�
 
 ## 5. Key 与模型配置
 
-- 必填：`Base URL`（OpenAI 兼容，如 `https://api.xxx.com/v1`）、`API Key`、模型名（默认 `mimo-2.6-flash`）。
-- 存储：`localStorage`，键名前缀 `calendar-agent:`；提供「清除 Key」。
+- 必填：`Base URL`（OpenAI 兼容，如 `https://api.xxx.com/v1`）、`API Key`、模型名。
+- 模型名**不预制**：填齐 Base URL 与 Key 后自动 `GET {Base URL}/models`（同时有「拉取模型列表」按钮），
+  解析 `data[].id` 生成下拉候选（实现口径照搬 NextChat v2.16.1 的 `models()`）；服务商无该接口时回退手填。
+  见 `lib/models.ts`、`components/ModelField.tsx`。
+- 存储：`localStorage`，键名前缀 `calendar-agent:`；提供「清除 Key」。旧版本写入的错误模型 id（`mimo-2.6-flash`）在读取时按别名表纠正。
 - 请求：浏览器直连 Base URL + `/chat/completions`，`stream:false`（解析用）；`temperature:0.1`、`max_tokens:4096`（按模型调整）。
+  小米 MiMo 端点额外带 `thinking:{type:"disabled"}`：思考 token 与 `max_tokens` 共用预算，开启会拖慢解析并可能截断 JSON。
 - 视觉能力：MiMo 2.6 Flash 为全模态、OpenAI 兼容（已确认）；若用户换用不支持图片的模型，捕获错误并引导换模型，纯文本输入不受影响。
 - 未配置 Key：不发请求，表格区用内置示例（1 条带重复 + 1 条普通）走通 UI。
 

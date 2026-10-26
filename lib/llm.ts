@@ -116,6 +116,16 @@ async function readBodyText(response: Response): Promise<string> {
   }
 }
 
+/**
+ * 小米 MiMo 的 `thinking` 默认开启，且思考 token 与 `max_tokens` 共用一个预算
+ * （官方文档：thinking 默认 enabled；该模式下 temperature/top_p 被强制为推荐值）。
+ * 解析任务要的是确定性 JSON，思考既拖慢首包也可能把 4096 的预算吃掉导致截断，
+ * 因此对 MiMo 端点显式关闭；其他服务商不追加该字段，避免个别网关拒收未知参数。
+ */
+function supportsThinkingToggle(baseUrl: string, model: string): boolean {
+  return /xiaomimimo\.com/i.test(baseUrl) || /^mimo-/i.test(model.trim());
+}
+
 /** 请求一次 chat/completions（stream:false）；失败抛 UiError */
 export async function requestChatCompletion(
   opts: RequestOptions,
@@ -143,6 +153,17 @@ export async function requestChatCompletion(
   }, Math.max(1, timeoutMs));
 
   try {
+    const payload: Record<string, unknown> = {
+      model: opts.settings.model.trim(),
+      messages: opts.messages,
+      temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
+      max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+      stream: false,
+    };
+    if (supportsThinkingToggle(opts.settings.baseUrl, opts.settings.model)) {
+      payload.thinking = { type: "disabled" };
+    }
+
     let response: Response;
     try {
       response = await fetch(url, {
@@ -151,13 +172,7 @@ export async function requestChatCompletion(
           Authorization: `Bearer ${opts.settings.apiKey.trim()}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model: opts.settings.model.trim(),
-          messages: opts.messages,
-          temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
-          max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
-          stream: false,
-        }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
     } catch (err) {
@@ -248,6 +263,7 @@ export interface ParseOnceResult {
 /** 解析一次（含 JSON 不合法时修复重试 1 次）；失败抛 UiError */
 export async function parseOnce(opts: ParseOnceOptions): Promise<ParseOnceResult> {
   const started = Date.now();
+  const now = new Date();
 
   const messageOptions: BuildMessagesOptions = {
     text: opts.text,
@@ -255,6 +271,7 @@ export async function parseOnce(opts: ParseOnceOptions): Promise<ParseOnceResult
     imageIndex: opts.imageIndex,
     imageTotal: opts.imageTotal,
     timeZone: opts.timeZone,
+    now,
     answer: opts.answer,
     clarifyCount: opts.clarifyCount,
   };
@@ -266,7 +283,7 @@ export async function parseOnce(opts: ParseOnceOptions): Promise<ParseOnceResult
   });
   const rawText = first.content;
   const firstParsed = parseEnvelope(rawText, {
-    now: new Date(),
+    now,
     imageIndex: opts.imageIndex,
     timeZone: opts.timeZone,
   });
@@ -289,7 +306,7 @@ export async function parseOnce(opts: ParseOnceOptions): Promise<ParseOnceResult
     signal: opts.signal,
   });
   const secondParsed = parseEnvelope(repaired.content, {
-    now: new Date(),
+    now,
     imageIndex: opts.imageIndex,
     timeZone: opts.timeZone,
   });

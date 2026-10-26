@@ -9,7 +9,7 @@ M0 Web demo 已完成并跑通：纯前端、BYO Key、多图解析、Markdown �
 
 | 验证项 | 结果 |
 | --- | --- |
-| 单元测试 `pnpm test` | 6 个文件 **85 个用例全绿** |
+| 单元测试 `pnpm test` | 7 个文件 **95 个用例全绿** |
 | 端到端 `pnpm e2e` | **17/17 步骤通过**（Playwright + Chrome，含图片压缩、多图、追问、6 类错误、示例模式、移动端、调试面板） |
 | 类型检查 `pnpm typecheck` | 通过（`tsc --noEmit`，strict） |
 | 生产构建 `pnpm build` | 通过；首页静态预渲染，First Load JS **142 kB**（shared 102 kB） |
@@ -39,6 +39,7 @@ components/          UI 组件（CSS Modules，无 UI 库、图标为内联 SVG�
   CalendarTable      可交互表格（勾选/分组/置信度/编辑/删除/导出）
   EventEditDialog    行编辑（全天、结束自动纠正、RRULE 快捷插入）
   ClarifyBubble      追问气泡（missing_time / confirm）
+  ModelField         模型名：从 /models 拉取 + 下拉选择 + 手动兜底
   OnboardingWizard   首启向导（三项必填 + 测试连接可跳过）
   SettingsDialog     设置（允许清空 Key、长边档位、连接测试）
   ImportGuideDialog  导出后的 4 条导入路径
@@ -55,6 +56,7 @@ lib/                 纯逻辑（无 React 依赖，可单测）
   ics.ts             手写 RFC 5545 序列化（CRLF、75 octet 折行、VTIMEZONE、VALARM、UID 哈希）
   markdown.ts        纯 Markdown 表格生成（复制用）
   errors.ts          HTTP/网络错误分类 + 12 类中文文案与下一步动作
+  models.ts          GET {baseUrl}/models（口径照搬 NextChat 的 models()）
   use-chat.ts        会话状态机：逐图解析、追问暂停/恢复、取消、重试、持久化
 e2e/                 mock 模型服务 + Playwright 端到端脚本（17 个场景）
 tests/               vitest 单测（contract / ics / rrule / markdown / prompt / llm）
@@ -97,7 +99,7 @@ tests/               vitest 单测（contract / ics / rrule / markdown / prompt 
 pnpm install
 pnpm dev            # http://localhost:3000
 pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest run，85 用例
+pnpm test           # vitest run，95 用例
 pnpm build          # 生产构建
 pnpm start          # 生产预览
 pnpm e2e            # Playwright（自动启动 e2e/mock-llm.mjs；需本机 Chrome）
@@ -116,3 +118,10 @@ E2E 使用 mock 模型服务（`e2e/mock-llm.mjs`，端口 4567），不消耗�
 ## 8. 变更记录
 
 - 2026-10-26：M0 实现完成（自研极简 Next.js 15 对话壳，NextChat fork 偏离说明见第 2 节）；单测 85、E2E 17/17、生产构建 142 kB First Load JS。
+- 2026-10-26（模型配置修正）：默认模型名原先硬编码为 `mimo-2.6-flash`，小米接口回 `400 Unsupported model`。
+  - 模型名改为**从 `GET {Base URL}/models` 拉取**，不预制；实现照搬 NextChat v2.16.1 `app/client/platforms/*.ts` 的 `models()`（解析 `data[].id`、按返回顺序编号、无接口则回退手填）。新增 `lib/models.ts`、`components/ModelField.tsx`，向导与设置页共用。
+  - `loadSettings()` 增加别名纠正：`mimo-2.6-flash → mimo-v2.6-flash`，避免旧 localStorage 继续报 400。
+  - MiMo 端点请求体追加 `thinking:{type:"disabled"}`（思考 token 与 `max_tokens` 共用预算）。
+  - user 消息追加「当前时间」锚点：无锚点时「下周三」被解析到三周后（实测 10/26 说「下周三」→ 11/19），加锚点后正确落到 11/4。
+  - 单测 85 → 95（新增 `tests/models.test.ts` 7 例 + 请求体/提示词断言），typecheck 与生产构建通过，First Load JS 144 kB。
+  - 真实接口验证：`/models` 返回 7 个模型；`mimo-v2.6-flash` 文本解析出 2 条日程，0 条需确认。
