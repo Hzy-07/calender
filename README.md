@@ -13,6 +13,7 @@
 | [docs/parsing-contract.md](./docs/parsing-contract.md) | 解析契约：JSON 信封、字段、推断规则、追问、RRULE、`.ics` 映射、系统提示词 |
 | [docs/chatbox-selection.md](./docs/chatbox-selection.md) | Web demo 前端底座选型：仅限 MIT 协议，选定 NextChat v2.16.1（2026-10-25） |
 | [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) | Web demo 实现记录：底座偏离说明、代码结构、验收核对、测试与构建结果（2026-10-26） |
+| [docs/project-proposal.md](./docs/project-proposal.md) | 双百工程项目申报表填写稿：研究目的与基本思路、前沿性与独特之处、应用价值、已有成果、未来工作安排、预期成果（2026-10-27） |
 
 ## 一句话结论
 
