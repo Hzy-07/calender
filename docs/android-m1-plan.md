@@ -195,6 +195,10 @@ event.reminderMinutes?.let { minutes ->
 | 步骤 | 内容 | 验收 |
 | --- | --- | --- |
 | A1 | WebView 壳 + 静态产物打包 + `ACTION_SEND` 注入 | 分享一张截图 → Web 收到并解析出表格；E2E 手动清单通过 |
+| A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
+| A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
+| A4 | 前台剪贴板按钮 + 通知监听（内测） | 微信通知「明天 10 点开会」→ 生成日程；同会议多 App 推送只产生 1 条（U1 聚合） |
+| A5 | 分层评测 | 按 `source.type` 报告：图片/文字/剪贴板/通知各 ≥30 条样本 |
 
 ### 7.1 A1 实现记录（2026-10-30，可构建）
 
@@ -218,7 +222,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 node scripts/build-webview.mjs
 # 3) 再打 APK
 cd android; .\gradlew.bat assembleDebug
-# 产物：android/app/build/outputs/apk/debug/app-debug.apk（≈2.3 MB，21 个 assets 文件）
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk（≈2.4 MB，21 个 assets 文件）
 ```
 
 Android Studio 打开 `android/` 目录即可（自动同步 Gradle；JDK 选 21，SDK 指向 `%LOCALAPPDATA%\Android\Sdk`）。
@@ -232,6 +236,23 @@ Android Studio 打开 `android/` 目录即可（自动同步 Gradle；JDK 选 21
 **A1 已验/待验**：`assembleDebug` 成功、APK 内 21 个 assets 与 `android/app/src/main/assets` 一一对应；Web 侧 `tsc --noEmit` 0 错误、vitest 177 全绿；`node scripts/verify-webview-assets.mjs`（`pnpm verify:webview`）用本地静态服务器 + Chrome 加载改名后的产物，验证「渲染成功、无 404、无控制台错误」（截图 `e2e/artifacts/14-webview-assets.png`）。真机/模拟器上的「分享 → 解析 → 表格」与 Bridge 往返留待 Android Studio 安装验收。
 
 > 注意：`verify:webview` 只证明 **静态产物**（`web_next/` 改名与引用重写）是好的，不覆盖 WebView 的 `addJavascriptInterface`、`ACTION_SEND` 和 `CalendarContract`——那三样必须在模拟器/真机上验。
+
+### 7.2 A2 实现记录：读系统日历 → 查重（2026-10-30，Web 侧已接线）
+
+Web 侧现在能在壳里直接拿系统日历做写前查重，浏览器里行为不变（仍是 `.ics` 快照）：
+
+| 文件 | 改动 |
+| --- | --- |
+| `app/page.tsx` | `refreshNativeCalendar()`：`calendar.permissions` → `calendar.query(30,30)` → `parseCalendarContractRows` → `nativeCalendar` state；`existingEvents` 把「系统日历实时 + `.ics` 快照」合成一份喂给 `findDuplicates`；收到 `bootstrap` 且已授权时自动读一次；顶栏在壳里多一个「系统日历 · N」按钮（`data-testid="refresh-native-calendar"`，可手动重读） |
+| `lib/native-bridge.ts` | 复用既有 `requestCalendarPermissions()` / `queryCalendarNative()`；`NativeRawRow` 与 `CalendarContract` 列名对齐 |
+| `lib/calendar-contract.ts` | 复用 A1 前落地的行适配器（不改） |
+
+行为约定：
+- 未授权读日历 → toast「未授权读日历，暂按 .ics 快照查重」，不影响解析与导出。
+- Android 读到的重复项与快照重复项一视同仁：标「已存在」、默认取消勾选；用户手动勾选仍可导出。
+- 每次进入壳或点按钮都会重新 query（前后 30 天），不缓存到 localStorage——系统日历才是事实来源。
+
+**验证**：`e2e/run.mjs` 新增用例「Android 壳：Bridge 读系统日历后查重并标『已存在』」——用 `context.addInitScript` 伪造 `window.CalendarBridge`（应答 `calendar.permissions` / `calendar.query`，并主动下发 `bootstrap`），断言顶栏出现「系统日历 · 1」、解析同名日程后出现「已存在」徽标且只剩 1 条勾选（截图 `e2e/artifacts/15-native-calendar-dedupe.png`）。e2e 21/21 通过。
 
 | A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
 | A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |

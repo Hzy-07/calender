@@ -56,8 +56,9 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - 输入来源（`MessageSource`）：图片 / 文字 / 剪贴板（粘贴即标记）/ 通知（Android 内测）/ 系统分享；相对时间以**采集时刻**为锚点，通知延迟到达也不会算错周
 - 读日历去重：顶栏「日历快照」可导入系统日历导出的 `.ics`（`lib/ics-import.ts` 本地解析，不上传）；`lib/dedupe.ts` 按标题相似度 + 开始时间容差 + RRULE 发生匹配判定「已存在」，命中项标徽标并自动取消勾选（导出默认跳过，手动重新勾选可覆盖）；快照超过 24h 顶栏提示「已过期」；同一批解析结果内部时间重叠再标「时间重叠」（只提示不拦截）；Android 侧 `CalendarContract` 行数据用 `lib/calendar-contract.ts` 归一化成同一 `ExistingEvent` 形态（已实现+单测，等壳接入）
 - 剪贴板入口：输入框左侧「读剪贴板」按钮（`navigator.clipboard.readText`，需浏览器授权），读入文字后来源标为「剪贴板」——Web 端对路线②的最小演示
-- Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.3 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.query`/`calendar.insert`/`clipboard.read`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2，通知监听留 A4
-- 验证：单测 **177 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21）；E2E **20/20** 场景通过（新增读日历查重、内部冲突、剪贴板来源）；生产构建 `/` 路由 49 kB、**First Load JS 152 kB**，首屏约 390 ms（2026-10-26 基线）
+- Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.4 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.query`/`calendar.insert`/`clipboard.read`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2 后续，通知监听留 A4
+- 读系统日历查重（A2，2026-10-30）：壳里收到 `bootstrap` 且已授权时自动 `calendar.query`（前后 30 天）→ `parseCalendarContractRows` → 与 `.ics` 快照合成「已存在」视图，顶栏「系统日历 · N」按钮可手动重读；浏览器行为不变
+- 验证：单测 **177 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21）；E2E **21/21** 场景通过（新增读日历查重、内部冲突、剪贴板来源、Android 壳 Bridge 读系统日历查重）；生产构建 `/` 路由 51 kB、**First Load JS 154 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

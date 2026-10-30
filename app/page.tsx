@@ -8,6 +8,7 @@ import type {
   ClarifyOption,
   DebugEntry,
   DuplicateRef,
+  ExistingEvent,
   ParsedEvent,
   Settings,
   SourceType,
@@ -26,7 +27,8 @@ import {
 import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
-import { isNativeShell, startNativeBridge } from "@/lib/native-bridge";
+import { isNativeShell, queryCalendarNative, requestCalendarPermissions, startNativeBridge } from "@/lib/native-bridge";
+import { parseCalendarContractRows } from "@/lib/calendar-contract";
 import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
@@ -101,6 +103,13 @@ export default function HomePage() {
   const [seed, setSeed] = useState<ComposerSeed | null>(null);
   const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
   const [showSnapshot, setShowSnapshot] = useState(false);
+  /** Android 壳里从系统日历实时读到的日程（浏览器里恒为 null） */
+  const [nativeCalendar, setNativeCalendar] = useState<{
+    events: ExistingEvent[];
+    loadedAt: number;
+  } | null>(null);
+  const [nativeBusy, setNativeBusy] = useState(false);
+  const [nativeShell, setNativeShell] = useState(false);
   /** 快照超过 24h 视为过期：提示重新导入，避免拿旧日历做查重 */
   const snapshotStale = Boolean(snapshot && Date.now() - snapshot.importedAt > 24 * 60 * 60 * 1000);
   const seedNonce = useRef(0);
@@ -208,16 +217,23 @@ export default function HomePage() {
     [chat],
   );
 
-  /* ---------- 读日历：解析结果与日历快照的重复映射 ---------- */
+  /* ---------- 读日历：把 .ics 快照与 Android 实时读到的系统日历合成一份「已存在」视图 ---------- */
+  const existingEvents = useMemo<ExistingEvent[]>(() => {
+    const list: ExistingEvent[] = [];
+    if (nativeCalendar) list.push(...nativeCalendar.events);
+    if (snapshot) list.push(...snapshot.events);
+    return list;
+  }, [nativeCalendar, snapshot]);
+
   const duplicatesByMessage = useMemo(() => {
     const map: Record<string, Record<string, DuplicateRef>> = {};
     const messages = chat.activeSession?.messages ?? [];
-    if (!snapshot || snapshot.events.length === 0) return map;
+    if (existingEvents.length === 0) return map;
     for (const message of messages) {
       if (message.role !== "assistant" || !message.events || message.events.length === 0) {
         continue;
       }
-      const matches = findDuplicates(message.events, snapshot.events);
+      const matches = findDuplicates(message.events, existingEvents);
       if (matches.length === 0) continue;
       const record: Record<string, DuplicateRef> = {};
       for (const match of matches) {
@@ -232,7 +248,7 @@ export default function HomePage() {
       map[message.id] = record;
     }
     return map;
-  }, [chat.activeSession, snapshot]);
+  }, [chat.activeSession, existingEvents]);
 
   /* ---------- 内部冲突：本次解析结果里互相时间重叠 ---------- */
   const conflictsByMessage = useMemo(() => {
@@ -265,7 +281,7 @@ export default function HomePage() {
 
   /* 发现重复后自动取消勾选：避免把已存在的日程再导出/写入一次 */
   useEffect(() => {
-    if (!snapshot) return;
+    if (existingEvents.length === 0) return;
     const messages = chat.activeSession?.messages ?? [];
     for (const message of messages) {
       if (message.role !== "assistant") continue;
@@ -276,7 +292,7 @@ export default function HomePage() {
       const next = current.filter((id) => !duplicateIds.has(id));
       if (next.length !== current.length) chat.setCheckedIds(message.id, next);
     }
-  }, [chat, duplicatesByMessage, snapshot]);
+  }, [chat, duplicatesByMessage, existingEvents]);
 
   /* ---------- 复制 / 导出 ---------- */
   const handleCopy = useCallback(
@@ -395,8 +411,39 @@ export default function HomePage() {
     setSeed({ text, nonce: seedNonce.current });
   }, []);
 
+  /* ---------- Android 壳：读系统日历（权限 → calendar.query → 归一化 → 查重） ---------- */
+  const refreshNativeCalendar = useCallback(async () => {
+    if (!isNativeShell()) return;
+    setNativeBusy(true);
+    try {
+      const permissions = await requestCalendarPermissions();
+      if (!permissions.read) {
+        showToast("未授权读日历，暂按 .ics 快照查重", "info");
+        return;
+      }
+      const { rows } = await queryCalendarNative(30, 30);
+      const parsed = parseCalendarContractRows(rows, {
+        source: "calendar-contract",
+        fallbackTimeZone: browserTimeZone(),
+      });
+      setNativeCalendar({ events: parsed.events, loadedAt: Date.now() });
+      showToast(
+        `已从系统日历读取 ${parsed.events.length} 条（前后 30 天），写入前会先查重`,
+        "success",
+      );
+    } catch (error) {
+      showToast(
+        `读取系统日历失败：${error instanceof Error ? error.message : "未知错误"}`,
+        "error",
+      );
+    } finally {
+      setNativeBusy(false);
+    }
+  }, [showToast]);
+
   /* ---------- Android 壳（WebView Bridge）：bootstrap / 系统分享注入 ---------- */
   useEffect(() => {
+    setNativeShell(isNativeShell());
     if (!isNativeShell()) return;
     const stop = startNativeBridge((envelope) => {
       if (envelope.type === "bootstrap") {
@@ -404,12 +451,11 @@ export default function HomePage() {
           | { permissions?: { read?: boolean; write?: boolean } }
           | undefined;
         const canRead = Boolean(payload?.permissions?.read);
-        showToast(
-          canRead
-            ? "已连接 Android 壳：可读系统日历查重"
-            : "已连接 Android 壳：未授权读日历，暂按快照查重",
-          "info",
-        );
+        if (canRead) {
+          void refreshNativeCalendar();
+        } else {
+          showToast("已连接 Android 壳：未授权读日历，暂按快照查重", "info");
+        }
       } else if (envelope.type === "share.payload") {
         const payload = envelope.payload as { text?: string } | undefined;
         const text = payload?.text?.trim();
@@ -420,7 +466,7 @@ export default function HomePage() {
       }
     });
     return stop;
-  }, [handleQuickExample, showToast]);
+  }, [handleQuickExample, refreshNativeCalendar, showToast]);
 
   const activeSession: ChatSession | null = chat.activeSession;
   const configured = isSettingsComplete(settings);
@@ -462,6 +508,22 @@ export default function HomePage() {
               {configured ? `模型：${settings.model}` : "示例模式 · 未配置 Key"}
             </span>
           </div>
+          {nativeShell ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${styles.headerBtn}`}
+              data-testid="refresh-native-calendar"
+              title="从系统日历实时读取前后 30 天的日程，写入前先查重"
+              disabled={nativeBusy}
+              onClick={() => void refreshNativeCalendar()}
+            >
+              {nativeBusy
+                ? "读取中…"
+                : nativeCalendar
+                  ? `系统日历 · ${nativeCalendar.events.length}`
+                  : "读取系统日历"}
+            </button>
+          ) : null}
           <button
             type="button"
             className={`btn btn-sm ${styles.headerBtn}`}

@@ -664,6 +664,87 @@ async function main() {
     await shot(page, "13-clipboard-source");
   })();
 
+  await check("Android 壳：Bridge 读系统日历后查重并标「已存在」", async () => {
+    // 用 addInitScript 假装成 WebView 壳：暴露 window.CalendarBridge，并在页面就绪后下发 bootstrap
+    await context.addInitScript(() => {
+      const rows = [
+        {
+          _ID: "101",
+          TITLE: "高等数学（第 3–10 周）",
+          DTSTART: Date.UTC(2026, 10, 4, 6, 0, 0),
+          DTEND: Date.UTC(2026, 10, 4, 7, 40, 0),
+          ALL_DAY: 0,
+          EVENT_TIMEZONE: "Asia/Shanghai",
+          RRULE: "FREQ=WEEKLY;BYDAY=WE;COUNT=8",
+          EVENT_LOCATION: "教学楼 A301",
+          CALENDAR_ID: 1,
+        },
+      ];
+      window.CalendarBridge = {
+        post: (message) => {
+          let envelope;
+          try {
+            envelope = JSON.parse(message);
+          } catch {
+            return;
+          }
+          const reply = (type, payload) =>
+            window.__calendarBridge?.(
+              JSON.stringify({ v: 1, type, requestId: envelope.requestId, payload }),
+            );
+          if (envelope.type === "calendar.permissions") {
+            setTimeout(() => reply("calendar.permissions", { read: true, write: true }), 10);
+          } else if (envelope.type === "calendar.query") {
+            setTimeout(() => reply("calendar.query", { rows }), 10);
+          }
+        },
+      };
+      let sent = false;
+      const timer = setInterval(() => {
+        if (sent || !window.__calendarBridge) return;
+        sent = true;
+        clearInterval(timer);
+        window.__calendarBridge(
+          JSON.stringify({
+            v: 1,
+            type: "bootstrap",
+            payload: { permissions: { read: true, write: true } },
+          }),
+        );
+      }, 100);
+    });
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator('[data-testid="composer"]').waitFor({ state: "visible", timeout: 30000 });
+    await page.locator('[data-testid="refresh-native-calendar"]').waitFor({
+      state: "visible",
+      timeout: 20000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.querySelector('[data-testid="refresh-native-calendar"]');
+        return Boolean(btn && btn.textContent && btn.textContent.includes("系统日历 · 1"));
+      },
+      { timeout: 20000 },
+    );
+
+    await page.fill('[data-testid="composer-textarea"]', "每周三 14:00 高等数学 教学楼 A301");
+    await page.click('[data-testid="composer-send"]');
+    const table = page.locator('[data-testid="calendar-table"]').last();
+    await table.waitFor({ state: "visible", timeout: 40000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="duplicate-badge"]').length > 0,
+      { timeout: 20000 },
+    );
+    const duplicateText = await table.locator('[data-testid="duplicate-badge"]').first().innerText();
+    assert(duplicateText.includes("已存在"), `应标「已存在」，实际：${duplicateText}`);
+    const checkedCount = await table.locator('[data-testid="event-checkbox"]:checked').count();
+    assert(checkedCount === 1, `重复项应自动取消勾选，只留 1 条勾选，实际：${checkedCount}`);
+    await table.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "15-native-calendar-dedupe");
+  })();
+
   console.log("\n== 截图与产物 ==");
   for (const file of fs.readdirSync(ARTIFACTS)) {
     console.log(`  e2e/artifacts/${file}`);
