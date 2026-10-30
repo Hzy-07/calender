@@ -1,0 +1,195 @@
+# Android M1 技术方案：WebView 壳 + CalendarContract 读先于写
+
+> 版本：v0.1（2026-10-30）　状态：方案稿（未开工）
+> 上游：输入路线与权限边界见 [input-routes.md](./input-routes.md)；解析契约见 [parsing-contract.md](./parsing-contract.md)
+
+## 1. 结论
+
+M1 不重写 UI，用 **WebView 壳复用现有 Web demo**（`repos/calendar-agent-app` 的静态产物），只补三件原生能力：
+
+1. **收分享**：`ACTION_SEND`（图片 / 文字）注入 WebView，免用户手动找图；
+2. **读日历**：`CalendarContract` 查询 → JSON → 交给 Web 端 `lib/calendar-contract.ts` 归一化 → 复用 `lib/dedupe.ts` 查重；
+3. **写日历**：Web 端勾选结果 → JSON → 原生 `ContentResolver.insert`，失败降级 `INSERT` Intent。
+
+一句话：**解析/查重/确认全部留在 Web 层（唯一实现），原生只做「权限 + 数据搬运」**。这样 Web demo 与 Android 版的判定逻辑天然一致，不会出现两套去重规则。
+
+## 2. 本机工具链现状（Windows 开发机，2026-10-30 实测）
+
+| 项 | 现状 | 结论 |
+| --- | --- | --- |
+| Android SDK | `%LOCALAPPDATA%\Android\Sdk`（platforms 35 / 36.1、build-tools 36.0.0、platform-tools、emulator、system-images） | 可用 |
+| cmdline-tools / sdkmanager | 缺失 | 需要时装（用于补 NDK/新 platform） |
+| Gradle | 未安装（无 wrapper 工程） | 需先 `gradle wrapper` 或下载 wrapper jar；建议固定 Gradle 8.9 + AGP 8.7.x |
+| JDK | 25.0.3（Microsoft OpenJDK） | **AGP 8.x 不支持，需装 JDK 21** 并在 `gradle.properties` 指定 `org.gradle.java.home` |
+| adb | `...\Google.PlatformTools...\platform-tools\adb.exe` | 可用 |
+| 设备 | 无真机常连（可走无线 adb / SSH） | 先用模拟器（system-images 已有） |
+
+工具链准备（未执行，动手时按顺序）：
+
+```powershell
+# 1) JDK 21（固定版本，避免 JDK 25 的 class file 69 问题）
+winget install --id Microsoft.OpenJDK.21 -e --source winget
+# 2) 生成 wrapper：临时装 gradle 8.9 或直接用 gradle-wrapper.jar 模板
+# 3) SDK 组件（如后续需要）：用 cmdline-tools 的 sdkmanager 补；当前 platforms 35/36.1 够用
+```
+
+## 3. 架构
+
+```
+┌──────────────────────────── Android App（Kotlin）────────────────────────────┐
+│ MainActivity                                                                 │
+│  ├─ WebView (file:///android_asset/web/index.html 或 https 本地服务)          │
+│  └─ Bridge (@JavascriptInterface 或 WebMessagePort)                          │
+│       ├─ chrome.receive(...)     ← ACTION_SEND / 通知（内测）注入              │
+│       ├─ calendar.query(req)     → 查 CalendarContract（±30 天）              │
+│       ├─ calendar.insert(req)    → 写系统日历，返回新建 _ID                    │
+│       └─ calendar.permissions()  → 返回 READ/WRITE 授权状态                   │
+└──────────────────────────────────────────────────────────────────────────────┘
+                 │  JSON 字符串（协议见 §4）
+┌────────────────▼──────────────── Web demo（唯一解析/查重实现）────────────────┐
+│ MessageSource 信封 → 解析 → lib/dedupe.findDuplicates/markDuplicates           │
+│ lib/calendar-contract.parseCalendarContractRows(rows)  ← 新增，已实现并测试     │
+│ 勾选结果 → 导出 .ics（Web）或 calendar.insert(events)（Android）                │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+为什么不做原生 UI：Web demo 已有表格编辑、追问、错误卡片、Markdown 表格与 177 个单测；重写成本高且判定逻辑会分叉。
+
+## 4. JS Bridge 协议（契约）
+
+统一信封：`{ "v": 1, "type": string, "requestId"?: string, "payload": object }`；全部走字符串，避免平台对象差异。
+
+### 4.1 Web → Native
+
+| type | payload | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `calendar.query` | `{ daysBack: 30, daysForward: 30, calendarIds?: string[] }` | `calendar.query.result { rows: RawRow[] }` | 读已有日程；`RawRow` 用 CalendarContract 列名（`_ID`/`TITLE`/`DTSTART`/`DTEND`/`ALL_DAY`/`EVENT_TIMEZONE`/`RRULE`/`EVENT_LOCATION`/`CALENDAR_ID`）；`DTSTART` 为**毫秒时间戳** |
+| `calendar.insert` | `{ events: ParsedEvent[], calendarId?: string }` | `calendar.insert.result { inserted: string[], failed: {title, error}[] }` | 只写用户勾选且未判重的条目；逐条写，部分失败不回滚 |
+| `calendar.permissions` | `{}` | `calendar.permissions.result { read: boolean, write: boolean }` | 首次进入时调用，决定是否显示「读日历」能力的降级文案 |
+| `clipboard.read` | `{}` | `clipboard.read.result { text: string }` | Android 12+ 会弹系统「已粘贴」提示；仅前台调用一次，不轮询 |
+
+### 4.2 Native → Web
+
+| type | payload | 时机 |
+| --- | --- | --- |
+| `bootstrap` | `{ platform: "android", timeZone, apiLevel, permissions }` | WebView 加载完成后立即发，Web 侧据此把「读日历」从 `.ics` 快照切成实时查询 |
+| `share.payload` | `{ source: MessageSource, text?, imageDataUrls?: string[] }` | 收到 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`；`source.type = "share"`，`capturedAt` 为收到 Intent 的时刻 |
+| `notification.payload` | `{ source: MessageSource, text, originApp }`（内测版） | `NotificationListenerService` 命中日程关键词时；`source.type = "notification"` |
+| `calendar.query.result` / `calendar.insert.result` | 见上 | 对请求的应答，`requestId` 原样回传 |
+
+### 4.3 Kotlin 骨架（关键部分）
+
+```kotlin
+class Bridge(private val ctx: Context, private val web: WebView) {
+    private val resolver get() = ctx.contentResolver
+
+    @JavascriptInterface
+    fun post(message: String) {
+        val req = JSONObject(message)
+        when (req.getString("type")) {
+            "calendar.query" -> {
+                val rows = CalendarStore.query(resolver, daysBack = 30, daysForward = 30)
+                reply(req, "calendar.query.result", JSONObject().put("rows", rows))
+            }
+            "calendar.insert" -> {
+                val result = CalendarStore.insertAll(resolver, req.getJSONObject("payload").getJSONArray("events"))
+                reply(req, "calendar.insert.result", result)
+            }
+            else -> reply(req, "error", JSONObject().put("message", "unknown type"))
+        }
+    }
+
+    private fun reply(req: JSONObject, type: String, payload: JSONObject) {
+        val envelope = JSONObject()
+            .put("v", 1).put("type", type)
+            .put("requestId", req.optString("requestId"))
+            .put("payload", payload)
+        web.post { web.evaluateJavascript("window.__calendarBridge(${JSONObject.quote(envelope.toString())})", null) }
+    }
+}
+```
+
+`CalendarStore.query` 用 `CalendarContract.Instances`（超过 ±30 天用 `Events` + `RRULE` 规则判定，避免展开过深）：
+
+```kotlin
+val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+    .appendPath(startMs.toString()).appendPath(endMs.toString()).build()
+val projection = arrayOf(
+    Instances.EVENT_ID, Instances.TITLE, Instances.BEGIN, Instances.END,
+    Instances.ALL_DAY, Instances.EVENT_TIMEZONE, Instances.RRULE,
+    Instances.EVENT_LOCATION, Instances.CALENDAR_ID,
+)
+resolver.query(uri, projection, null, null, "${Instances.BEGIN} ASC")
+```
+
+写入时 `RRULE` 要放进 `CalendarContract.Events` 的 `RRULE` 列（不是 `Instances`），提醒走 `Reminders` 表：
+
+```kotlin
+val values = ContentValues().apply {
+    put(Events.CALENDAR_ID, calendarId)
+    put(Events.TITLE, event.title)
+    put(Events.DTSTART, startMs)
+    put(Events.DTEND, endMs)
+    put(Events.ALL_DAY, if (event.allDay) 1 else 0)
+    put(Events.EVENT_TIMEZONE, event.timeZone ?: TimeZone.getDefault().id)
+    event.rrule?.let { put(Events.RRULE, it) }
+    event.location?.let { put(Events.EVENT_LOCATION, it) }
+}
+val eventUri = resolver.insert(Events.CONTENT_URI, values) ?: return failure
+event.reminderMinutes?.let { minutes ->
+    val eventId = ContentUris.parseId(eventUri)
+    resolver.insert(Reminders.CONTENT_URI, ContentValues().apply {
+        put(Reminders.EVENT_ID, eventId)
+        put(Reminders.MINUTES, minutes)
+        put(Reminders.METHOD, Reminders.METHOD_ALERT)
+    })
+}
+```
+
+## 5. 读先于写（M1 时序）
+
+1. Web 启动 → 发 `calendar.permissions`；`read=false` 则「读日历」按钮改为「导入 .ics 快照」降级路径，并在表格提示「未授权读日历，重复判定仅基于本次导入」。**不阻断解析与导出**。
+2. Web 解析完成 → 发 `calendar.query`（±30 天）。
+3. Native 返回 `rows` → Web 调 `parseCalendarContractRows(rows)` → 得到 `ExistingEvent[]`（与 `.ics` 适配器产物同构，`source: "calendar-contract"`）。
+4. `findDuplicates(events, existing)` → `markDuplicates` → 命中项标「已存在」、默认不勾选。
+5. 用户确认 → `calendar.insert`（只传勾选且 `!duplicateOf` 的条目，与 `.ics` 导出同一过滤规则）。
+6. Native 逐条写 → 回 `inserted/failed` → Web 用 `calendar.query` 回读新 `_ID` 做二次核对（可选，失败不影响主流程）。
+
+`lib/calendar-contract.ts` 已实现并单测（21 例）：兼容驼峰/列名两种键、毫秒时间戳/ISO/日期三种时间形态、全天归一化、坏行跳过、uid 重复跳过、`maxEvents` 截断、多日历提示。
+
+## 6. 权限与合规
+
+| 项 | 处理 |
+| --- | --- |
+| `READ_CALENDAR` / `WRITE_CALENDAR` | 都在使用点按需申请（先读后写）；拒绝时降级，不退出、不反复弹 |
+| 上架目标 | 国内应用商店（不做 Google Play 审核）；隐私政策列明日历读写、截图/文本上传第三方模型 |
+| 通知监听 | **不进商店版**，仅内测/侧载；首次开关必须用户手动去「通知使用权」页面 |
+| 剪贴板 | 只在前台 App 内读取；Android 12+ 系统提示「已粘贴」要提前在 UI 说明 |
+| 无障碍读屏 | 不做（input-routes §3 已定） |
+| 目标日历 | 首次询问后记住（`CalendarTarget`），设置页可改；不默认写进「生日/节假日」日历 |
+
+## 7. 里程碑拆解与验收
+
+| 步骤 | 内容 | 验收 |
+| --- | --- | --- |
+| A1 | WebView 壳 + 静态产物打包 + `ACTION_SEND` 注入 | 分享一张截图 → Web 收到并解析出表格；E2E 手动清单通过 |
+| A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
+| A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
+| A4 | 前台剪贴板按钮 + 通知监听（内测） | 微信通知「明天 10 点开会」→ 生成日程；同会议多 App 推送只产生 1 条（U1 聚合） |
+| A5 | 分层评测 | 按 `source.type` 报告：图片/文字/剪贴板/通知各 ≥30 条样本 |
+
+## 8. 风险
+
+| 风险 | 影响 | 应对 |
+| --- | --- | --- |
+| WebView 版本碎片 | `navigator.clipboard`、`Intl` 时区行为差异 | 关键能力做特性检测 + 降级按钮；低版本 WebView 提示升级 |
+| ROM 差异 | 小米/华为等对 `CalendarContract` 直写可能不落主日历 | A3 必须先覆盖主流机型内测；写失败降级 `INSERT` Intent 让用户确认 |
+| 时区 | `EVENT_TIMEZONE` 缺失时按设备时区 | 已按 fallbackTimeZone 处理；导出 `.ics` 用 TZID |
+| 工具链 | JDK 25 不兼容 AGP 8.x；无 Gradle | 动手前先装 JDK 21 + 生成 wrapper，写进部署记录 |
+| 包体 | Web 产物 + 模型 Key 输入页 | 不内置 Key，沿用 BYO Key；静态资源走本地 asset，不依赖公网 |
+
+## 9. 未决
+
+- U-A1：Web 产物用 `file:///android_asset` 还是内嵌 `WebViewAssetLoader`（后者才能用 `fetch`/Service Worker，推荐）。
+- U-A2：`calendar.insert` 是否要在原生侧再跑一次「标题+时间」查重（双保险 vs 逻辑分叉）——倾向不在原生重复实现，只做回读核对。
+- U-A3：包名与签名密钥（放 `keystore/` 忽略提交，见 Gitea 备份规范）。

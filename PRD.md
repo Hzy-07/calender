@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品名 | 日程 Agent（暂定，品牌名待定） |
-| 文档版本 | v0.3.1（Web demo 范围冻结，决策全部收敛） |
-| 日期 | 2026-10-26 |
-| 状态 | Web demo 可开工；仅工期、品牌名、公网时点待定 |
+| 文档版本 | v0.3.2（Web demo 范围冻结 + 三路线/读先于写增补，决策全部收敛） |
+| 日期 | 2026-10-26（v0.3.2：2026-10-30） |
+| 状态 | Web demo 已实现并通过验证；Android M1 方案见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) |
 | 立项范围 | Web demo（解析 + 预览确认 + 导出 `.ics`，不写系统日历）+ Android MVP（写入系统日历） |
 | 首期平台 | Web + Android（iOS / HarmonyOS 本期不做） |
 | 决策依据 | [Web demo 决策清单](./docs/web-demo-decisions.md)（2026-10-26 拍板）、[三端可行性调研](./feasibility.md)、[前端底座选型](./docs/chatbox-selection.md) |
@@ -63,17 +63,30 @@
 ### 4.2 M1：Android MVP + 默认通道
 
 - Android：在 Web demo 的解析/确认结果之上，把选中日程写入系统日历（`WRITE_CALENDAR`，失败降级 `INSERT` Intent）。
+- **读先于写**：写之前先读日历查重（Web 用导入的 `.ics` 快照，Android 用 `CalendarContract` 实时查询），命中即标「已存在」并默认不勾选，避免重复添加；规则见 [docs/input-routes.md](./docs/input-routes.md) §5。
 - 默认预配通道：引入账号、服务端计数、额度与防刷，按「账号 + 设备」双维度 20 次/日。
 - 准确率与成本目标从 M1 开始作为硬口径。
 
 ### 4.3 本期不做
 
-iOS / HarmonyOS 客户端；系统级截屏监听与后台取图；无障碍读屏抓取；实时语音输入；RRULE 可视化编辑器与例外日（EXDATE）编辑；多人邀请与会议室；双向日历同步；应用内支付与充值；解析历史与云同步；Web 端账号体系与额度。
+iOS / HarmonyOS 客户端；系统级截屏监听与后台取图；无障碍读屏抓取；实时语音输入；RRULE 可视化编辑器与例外日（EXDATE）编辑；多人邀请与会议室；双向日历同步；应用内支付与充值；解析历史与云同步；Web 端账号体系与额度。**应用商店版本不含通知监听**（`NotificationListenerService`）：该能力仅在内测/侧载版提供，详见 [docs/input-routes.md](./docs/input-routes.md) §2。
 
 ### 4.4 技术前提
 
-- Android 授权 `WRITE_CALENDAR` 后可静默写入；`MediaProjection` 每次会话都需用户确认，因此**不做自动截屏**，取图一律由用户主动上传/发送。
+- Android 授权 `WRITE_CALENDAR` + `READ_CALENDAR` 后可静默写入与查重；`MediaProjection` 每次会话都需用户确认，因此**不做自动截屏**，取图一律由用户主动上传/发送；剪贴板只在 App 前台时读取（Android 10+ 限制）。
 - Web 端复用开源 chatbox，已选定 **NextChat v2.16.1（MIT，锁定版本）**，选型与许可审查见 [docs/chatbox-selection.md](./docs/chatbox-selection.md)，集成与裁剪见 [docs/web-demo-spec.md](./docs/web-demo-spec.md)。
+
+### 4.5 多入口扩展（2026-10-30 增补）
+
+输入按「一条解析核心 + 三路采集」组织，采集侧与解析侧通过 `MessageSource` 信封解耦：
+
+| 路线 | 入口 | 首期 |
+| --- | --- | --- |
+| ① 用户主动给 | 图片上传/粘贴、系统分享、文本输入 | M0（Web）+ M1（Android） |
+| ② 系统侧捕获 | 通知监听（内测版）、前台剪贴板 | M1 内测 |
+| ③ 自然语言 | 对话描述，可带相对时间 | M0 |
+
+落点两类：`.ics` 导出（Web，已有）与 Android 系统日历（M1）。三路线定义、权限边界、读先于写时序、分层评测与分期见 [docs/input-routes.md](./docs/input-routes.md)。
 
 ## 5. 功能需求
 
@@ -167,7 +180,7 @@ iOS / HarmonyOS 客户端；系统级截屏监听与后台取图；无障碍读�
 | 安全 | 传输 HTTPS；API Key 仅存 `localStorage`，不上送服务器、不写日志；fork 后锁 v2.16.1 并做季度巡检；GPL/AGPL 依赖扫描为**硬门禁**；`npm audit` 只修**高危且可达**项，不做全量升级（理由见 [决策清单 D30](./docs/web-demo-decisions.md#d30-追问为什么不把依赖全部升级到最新)）；MCP 模块裁剪后不 cherry-pick 补丁，grep 验证路由与依赖已移除 |
 | 成本 | M0：用户自付模型费用，无服务端成本；M1：单次 ≤¥0.02，月成本上限可配 |
 | 可观测 | M0：仅本地错误提示与耗时展示，不采集、不上报；M1 起上报解析成功率、字段准确率、写入成功率、单次成本 |
-| 合规 | M0 不在服务端存储任何图片/文本；公网上线前必须完成第三方模型告知同意与隐私政策；Android 端 Play Data safety 申报日历读写与图片上传 |
+| 合规 | M0 不在服务端存储任何图片/文本；公网上线前必须完成第三方模型告知同意与隐私政策；Android 端在应用内隐私政策与首次授权弹窗中说明日历读写与图片上传用途（面向国内应用商店，不走 Google Play 审核） |
 
 ## 7. 系统权限与依赖
 
@@ -199,7 +212,10 @@ ParsedEvent {
 }
 
 CalendarTarget { accountName, calendarId, displayName, isPrimary }   // M1
-Draft { id, sourceType(image|text), sourcePlatform(web|android), rawText?, createdAt }
+Draft { id, source: MessageSource, sourcePlatform(web|android), rawText?, createdAt }
+MessageSource { type(image|text|clipboard|notification|share), capturedAt, originApp?, rawHash? }
+CalendarSnapshot { fileName, importedAt, events: ExistingEvent[] }   // 读日历查重（M0 Web / M1 Android）
+ExistingEvent { uid, title, startAt, endAt, allDay, timeZone?, rrule?, location?, source(ics|calendar-contract|export-history) }
 ```
 
 ## 9. 里程碑
@@ -233,7 +249,7 @@ Draft { id, sourceType(image|text), sourcePlatform(web|android), rawText?, creat
 14. 无可用日历账户时自动走 `INSERT` Intent，不出现死路。
 15. BYO Key 配置后请求确实走用户自己的 Base URL（抓包验证），Key 不出现在任何日志。
 16. 额度用尽、无网络、超时三类错误均有文案与重试入口。
-17. 上传前有第三方模型告知与同意；Play 预发布报告无权限相关警告，隐私政策与 Data safety 一致。
+17. 上传前有第三方模型告知与同意；权限均在运行时按需申请，隐私政策与权限声明一致（国内应用商店上架要求）。
 18. 内测抽样字段准确率 ≥90%；单次成本 ≤¥0.02。
 
 ## 11. 风险与开放问题

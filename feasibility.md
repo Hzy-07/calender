@@ -60,6 +60,8 @@ Calendar Kit 自 API 10 提供 `calendarManager`，写入需 `ohos.permission.WR
 
 ## 五、风险与合规
 
+> **2026-10-30 注**：上架目标为**国内应用商店**，不走 Google Play 审核。下面 Play / App Store 两段保留作平台差异与政策语义参考，不构成本项目的上架阻塞项。
+
 - **Google Play**：`READ/WRITE_CALENDAR` 属 dangerous 权限，正好落入 Play「受限权限」政策的定义范围（Dangerous 类即受限），需显著披露用途并取得用户明确同意，禁止用于无正当理由的场景；其中要另填申报表的只是 SMS/Call Log 等少数权限，日历不在其列（政策页全文无 Calendar 条目）。Data safety 必须申报日历读写与截图上传；AI 内容政策要求应用内提供举报/标记入口。
 - **App Store**：`NSCalendarsWriteOnlyAccessUsageDescription` 说明不充分会直接拒审；照片应优先用系统选择器而非全量相册权限（5.1.1(iii)）；向第三方（含 AI 模型）共享数据须显式告知并取得同意（5.1.2）；1.2 已把 AI 生成内容纳入 UGC 治理（过滤、举报、拉黑）。
 - **华为应用市场**：日历属同质化高危类目，审核更严（条款号待核实）；权限须动态申请、弹窗同步告知目的、用户拒绝不得退出；生成式 AI 要求资质、显式与隐式标识、实名认证（12.17，待核实）。

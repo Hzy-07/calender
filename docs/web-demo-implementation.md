@@ -9,7 +9,7 @@ M0 Web demo 已完成并跑通：纯前端、BYO Key、多图解析、Markdown �
 
 | 验证项 | 结果 |
 | --- | --- |
-| 单元测试 `pnpm test` | 7 个文件 **95 个用例全绿** |
+| 单元测试 `pnpm test` | 10 个文件 **177 个用例全绿**（2026-10-30 口径） |
 | 端到端 `pnpm e2e` | **17/17 步骤通过**（Playwright + Chrome，含图片压缩、多图、追问、6 类错误、示例模式、移动端、调试面板） |
 | 类型检查 `pnpm typecheck` | 通过（`tsc --noEmit`，strict） |
 | 生产构建 `pnpm build` | 通过；首页静态预渲染，First Load JS **142 kB**（shared 102 kB） |
@@ -99,7 +99,7 @@ tests/               vitest 单测（contract / ics / rrule / markdown / prompt 
 pnpm install
 pnpm dev            # http://localhost:3000
 pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest run，95 用例
+pnpm test           # vitest run，177 用例
 pnpm build          # 生产构建
 pnpm start          # 生产预览
 pnpm e2e            # Playwright（自动启动 e2e/mock-llm.mjs；需本机 Chrome）
@@ -125,3 +125,11 @@ E2E 使用 mock 模型服务（`e2e/mock-llm.mjs`，端口 4567），不消耗�
   - user 消息追加「当前时间」锚点：无锚点时「下周三」被解析到三周后（实测 10/26 说「下周三」→ 11/19），加锚点后正确落到 11/4。
   - 单测 85 → 95（新增 `tests/models.test.ts` 7 例 + 请求体/提示词断言），typecheck 与生产构建通过，First Load JS 144 kB。
   - 真实接口验证：`/models` 返回 7 个模型；`mimo-v2.6-flash` 文本解析出 2 条日程，0 条需确认。
+
+- 2026-10-30（三路线 + 读先于写）：
+  - 输入信封 MessageSource（image/text/clipboard/notification/share）+ capturedAt 作为相对时间锚点；parseOnce 增加 
+ow 参数，通知延迟到达不再算错周。
+  - 新增 lib/ics-import.ts（自写 .ics 解析，26 用例）与 lib/dedupe.ts（标题相似度 + 时间容差 + RRULE 发生匹配 + 内部冲突，35 用例）；「读日历先于写」在 Web 端以 .ics 快照实现，命中即标「已存在」、默认不勾选、导出跳过。
+  - 新增 lib/calendar-contract.ts（Android CalendarContract 行归一化，21 用例）+ docs/android-m1-plan.md（WebView 壳与 JS Bridge 契约）。
+  - UI：日历快照导入弹窗、快照>24h 过期提示、内部时间重叠徽标、消息来源标签、输入框「读剪贴板」按钮。
+  - 单测 95 → **177**，E2E 17 → **20/20**（新增读日历查重、内部冲突、剪贴板来源），生产构建 / 路由 49 kB / First Load JS 152 kB。

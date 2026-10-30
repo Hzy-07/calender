@@ -13,6 +13,8 @@
 | [docs/parsing-contract.md](./docs/parsing-contract.md) | 解析契约：JSON 信封、字段、推断规则、追问、RRULE、`.ics` 映射、系统提示词 |
 | [docs/chatbox-selection.md](./docs/chatbox-selection.md) | Web demo 前端底座选型：仅限 MIT 协议，选定 NextChat v2.16.1（2026-10-25） |
 | [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) | Web demo 实现记录：底座偏离说明、代码结构、验收核对、测试与构建结果（2026-10-26） |
+| [docs/input-routes.md](./docs/input-routes.md) | 三路线输入（主动给 / 系统侧捕获 / 自然语言）+ 读日历先于写去重：定义、权限边界、时序、API、分层评测、分期（2026-10-30） |
+| [docs/android-m1-plan.md](./docs/android-m1-plan.md) | Android M1 方案：WebView 壳 + JS Bridge 协议 + CalendarContract 读写骨架 + 工具链现状与里程碑（2026-10-30） |
 | [docs/project-proposal.md](./docs/project-proposal.md) | 双百工程项目申报表填写稿：研究目的与基本思路、前沿性与独特之处、应用价值、已有成果、未来工作安排、预期成果（2026-10-27） |
 
 ## 一句话结论
@@ -33,8 +35,12 @@ pnpm build      # 生产构建
 
 ## 当前状态
 
-- 阶段：**M0 Web demo 已实现并通过验证**（2026-10-26）
+- 阶段：**M0 Web demo 已实现并通过验证**（2026-10-26）；**2026-10-30 增补三路线输入信封与「读日历先于写」去重**
 - 代码：`app/` + `components/` + `lib/` + `tests/` + `e2e/`；纯前端 BYO Key，无服务端/账号/额度，无第三方 UI 库
-- 验证：单测 95 用例全绿；E2E 17/17 场景通过（图片压缩、多图、追问、6 类错误、示例模式、移动端、调试面板）；生产构建 First Load JS 142 kB，首屏约 390 ms；图片压缩平均 152 ms/张
+- 输入来源（`MessageSource`）：图片 / 文字 / 剪贴板（粘贴即标记）/ 通知（Android 内测）/ 系统分享；相对时间以**采集时刻**为锚点，通知延迟到达也不会算错周
+- 读日历去重：顶栏「日历快照」可导入系统日历导出的 `.ics`（`lib/ics-import.ts` 本地解析，不上传）；`lib/dedupe.ts` 按标题相似度 + 开始时间容差 + RRULE 发生匹配判定「已存在」，命中项标徽标并自动取消勾选（导出默认跳过，手动重新勾选可覆盖）；快照超过 24h 顶栏提示「已过期」；同一批解析结果内部时间重叠再标「时间重叠」（只提示不拦截）；Android 侧 `CalendarContract` 行数据用 `lib/calendar-contract.ts` 归一化成同一 `ExistingEvent` 形态（已实现+单测，等壳接入）
+- 剪贴板入口：输入框左侧「读剪贴板」按钮（`navigator.clipboard.readText`，需浏览器授权），读入文字后来源标为「剪贴板」——Web 端对路线②的最小演示
+- 验证：单测 **177 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21）；E2E **20/20** 场景通过（新增读日历查重、内部冲突、剪贴板来源）；生产构建 `/` 路由 49 kB、**First Load JS 152 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
+- 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）
