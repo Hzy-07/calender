@@ -426,6 +426,7 @@ function EventDetail({
             <dd>
               {formatEventRange(event)}
               {event.allDay ? <span className={styles.detailHint}>（全天）</span> : null}
+              {event.timeZone ? <span className={styles.detailHint}>（{event.timeZone}）</span> : null}
             </dd>
           </div>
           <div className={styles.detailRow}>

@@ -15,6 +15,7 @@ import {
   startOfWeek,
   threeDayRange,
   weekdayLabels,
+  zonedWallClock,
   type PreviewEvent,
 } from "../lib/calendar-grid";
 import type { ParsedEvent } from "../lib/types";
@@ -289,5 +290,53 @@ describe("事件详情文案", () => {
     expect(describeEventForChat(base({ location: undefined }))).toBe(
       "「高等数学」，11/4 周三 14:00–15:40",
     );
+  });
+});
+
+describe("预览按事件时区显示（不受运行环境时区影响）", () => {
+  const event = (over: Partial<ParsedEvent> = {}): ParsedEvent => ({
+    id: "e1",
+    title: "高等数学",
+    startAt: "2026-11-04T06:00:00.000Z", // = 北京时间 14:00
+    endAt: "2026-11-04T07:40:00.000Z",
+    allDay: false,
+    timeZone: "Asia/Shanghai",
+    location: "教学楼 A301",
+    reminderMinutes: 15,
+    rrule: null,
+    confidence: 0.9,
+    inferred: [],
+    needsConfirm: false,
+    defaultChecked: true,
+    duplicateOf: null,
+    ...over,
+  } as ParsedEvent);
+
+  it("默认按事件时区把 UTC 时刻换算成墙钟", () => {
+    const [preview] = previewEventsFromParsed([event()]);
+    expect(formatEventRange(preview)).toBe("11/4 周三 14:00–15:40");
+    expect(preview.start.getHours()).toBe(14);
+    expect(preview.timeZone).toBe("Asia/Shanghai");
+  });
+
+  it("时间带 +08:00 偏移时同样得到 14:00", () => {
+    const [preview] = previewEventsFromParsed([
+      event({ startAt: "2026-11-04T14:00:00+08:00", endAt: "2026-11-04T15:40:00+08:00" }),
+    ]);
+    expect(formatEventRange(preview)).toBe("11/4 周三 14:00–15:40");
+  });
+
+  it("全天事件保持日期、不随时区漂移", () => {
+    const [preview] = previewEventsFromParsed([
+      event({ startAt: "2026-11-04", endAt: null, allDay: true }),
+    ]);
+    expect(formatEventRange(preview)).toBe("11/4 周三 · 全天");
+    expect(preview.start.getDate()).toBe(4);
+  });
+
+  it("zonedWallClock 把 UTC 换算成指定时区墙钟", () => {
+    const wall = zonedWallClock("2026-11-04T06:00:00.000Z", "Asia/Shanghai");
+    expect(wall?.getHours()).toBe(14);
+    expect(wall?.getMinutes()).toBe(0);
   });
 });

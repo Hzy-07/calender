@@ -24,6 +24,8 @@
 
 同一事件可能同时以 parsed / system 出现（写入后就会这样），这是有意为之：一眼能看出「这条已经在日历里了」。
 
+**时区口径（2026-10-30 修正）**：预览按**事件自带时区**渲染，不看设备/浏览器时区。`lib/calendar-grid.ts` 的 `zonedWallClock(iso, timeZone)` 用 `zonedParts` 把时刻换算成该时区的墙钟 `Date`（其 `getHours()` 等本地字段即该时区读数），网格的分日/时间轴排布因此与表格（`formatEventTime`，同样按事件时区）一致。修正前模拟器（时区非 +08:00）上会出现「表格 14:00、日历 06:00」；修正后详情卡片显示 `11/4 周三 14:00–15:40（Asia/Shanghai）`。全天事件用日期字符串，不参与换算。
+
 ## 3. 纯逻辑与渲染分离
 
 - `lib/calendar-grid.ts`：`monthMatrix`（固定 6×7，周日开头）、`threeDayRange`、`eventTouchesDay`（含跨天与全天）、`eventsOfDay`（全天在前）、`layoutTimedEvents`（24h 相对位置 + 重叠分列 + 跨天裁剪）、`formatRangeTitle`

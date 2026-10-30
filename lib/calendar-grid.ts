@@ -1,5 +1,18 @@
 import type { ExistingEvent, ParsedEvent } from "./types";
-import { eventEndDate, eventStartDate, toDate } from "./time";
+import { browserTimeZone, eventEndDate, eventStartDate, isDateOnly, toDate, zonedParts } from "./time";
+
+/**
+ * 把某个时刻换算成「事件时区下的墙钟 Date」：
+ * 返回值的本地字段（getHours 等）就是该时区看到的年月日时分，与运行环境时区无关。
+ * 这样预览网格（startOfDay / laid out by hour）天然按事件时区排布，
+ * 不会出现「表格显示 14:00、日历显示 06:00」这种差 8 小时的问题。
+ */
+export function zonedWallClock(value: string, timeZone?: string | null): Date | null {
+  const base = toDate(value);
+  if (!base || !timeZone || isDateOnly(value)) return base;
+  const parts = zonedParts(base, timeZone);
+  return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+}
 
 /* ------------------------------------------------------------------ *
  * 日历预览的纯计算：月视图 / 3 日 / 日视图的取格与时间轴布局
@@ -10,6 +23,7 @@ import { eventEndDate, eventStartDate, toDate } from "./time";
 export interface PreviewEvent {
   id: string;
   title: string;
+  /** 事件时区下的「墙钟」Date：本地字段即该时区的年月日时分（见 zonedWallClock） */
   start: Date;
   end: Date;
   allDay: boolean;
@@ -17,6 +31,8 @@ export interface PreviewEvent {
   origin: "parsed" | "system" | "snapshot";
   location?: string | null;
   colorIndex?: number;
+  /** 事件时区（IANA）；展示用，预览按它换算时间 */
+  timeZone?: string | null;
 }
 
 export type CalendarView = "month" | "3day" | "day";
@@ -227,9 +243,16 @@ export function previewEventsFromParsed(
 ): PreviewEvent[] {
   const result: PreviewEvent[] = [];
   for (const event of events) {
-    const start = eventStartDate(event);
+    const timeZone = event.timeZone || browserTimeZone();
+    // 按事件时区换算，避免设备时区与事件时区不同时显示错位
+    const start = event.allDay
+      ? eventStartDate(event)
+      : zonedWallClock(event.startAt, timeZone);
     if (!start) continue;
-    const end = eventEndDate(event) ?? new Date(start.getTime() + 60 * 60 * 1000);
+    const rawEnd = eventEndDate(event);
+    const end = event.allDay
+      ? (rawEnd ?? new Date(start.getTime() + 24 * 60 * 60 * 1000))
+      : (zonedWallClock(event.endAt ?? "", timeZone) ?? new Date(start.getTime() + 60 * 60 * 1000));
     result.push({
       id: `${origin}:${idPrefix}${event.id}`,
       title: event.title,
@@ -238,6 +261,7 @@ export function previewEventsFromParsed(
       allDay: event.allDay,
       origin,
       location: event.location,
+      timeZone,
     });
   }
   return result;
@@ -250,9 +274,13 @@ export function previewEventsFromExisting(
 ): PreviewEvent[] {
   const result: PreviewEvent[] = [];
   for (const event of events) {
-    const start = toDate(event.startAt);
+    const timeZone = event.timeZone || browserTimeZone();
+    const start = event.allDay ? toDate(event.startAt) : zonedWallClock(event.startAt, timeZone);
     if (!start) continue;
-    const end = toDate(event.endAt ?? "") ?? new Date(start.getTime() + 60 * 60 * 1000);
+    const rawEnd = toDate(event.endAt ?? "");
+    const end = event.allDay
+      ? (rawEnd ?? new Date(start.getTime() + 24 * 60 * 60 * 1000))
+      : (zonedWallClock(event.endAt ?? "", timeZone) ?? new Date(start.getTime() + 60 * 60 * 1000));
     result.push({
       id: `${origin}:${event.uid}`,
       title: event.title,
@@ -261,6 +289,7 @@ export function previewEventsFromExisting(
       allDay: event.allDay,
       origin,
       location: event.location ?? null,
+      timeZone,
     });
   }
   return result;
