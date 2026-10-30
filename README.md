@@ -25,11 +25,26 @@
 
 ```bash
 pnpm install
-pnpm dev        # http://localhost:3000
-pnpm test       # 单元测试（vitest）
-pnpm e2e        # 端到端（Playwright + 本地 mock 模型，需本机 Chrome）
-pnpm build      # 生产构建
+pnpm dev          # http://localhost:3000
+pnpm test         # 单元测试（vitest）
+pnpm e2e          # 端到端（Playwright + 本地 mock 模型，需本机 Chrome）
+pnpm build        # 生产构建
+pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src/main/assets）
 ```
+
+## Android 壳（A1，可构建）
+
+```powershell
+# 前置：JDK 21（AGP 8.x 不兼容 JDK 25）、Android SDK、Gradle 代理见 docs/android-m1-plan.md §2
+$env:JAVA_HOME = "$env:USERPROFILE\tools\jdk-21.0.13"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+node scripts/build-webview.mjs      # Web 产物 → android/app/src/main/assets（先跑这一步）
+cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
+```
+
+- `android/`：WebView 壳（`MainActivity.kt` + `CalendarStore.kt`），解析与查重仍走 Web 层，原生只做权限、`CalendarContract` 读写和「系统分享 → 文本注入」
+- 实现细节、构建命令与三个必知坑（`const val` 不能是 Array、AGP 丢弃下划线开头目录、Gradle 不读系统代理）见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.1
+- 当前 `assembleDebug` 通过、APK ≈2.3 MB 且 21 个 Web assets 全部打进包；安装验收在 Android Studio（模拟器）进行，通过后再接实体机
 
 首次打开会走「配置 Key」向导：填 OpenAI 兼容的 Base URL / API Key / 模型名即可；不配置也能用内置示例表格走通界面。
 
@@ -40,6 +55,7 @@ pnpm build      # 生产构建
 - 输入来源（`MessageSource`）：图片 / 文字 / 剪贴板（粘贴即标记）/ 通知（Android 内测）/ 系统分享；相对时间以**采集时刻**为锚点，通知延迟到达也不会算错周
 - 读日历去重：顶栏「日历快照」可导入系统日历导出的 `.ics`（`lib/ics-import.ts` 本地解析，不上传）；`lib/dedupe.ts` 按标题相似度 + 开始时间容差 + RRULE 发生匹配判定「已存在」，命中项标徽标并自动取消勾选（导出默认跳过，手动重新勾选可覆盖）；快照超过 24h 顶栏提示「已过期」；同一批解析结果内部时间重叠再标「时间重叠」（只提示不拦截）；Android 侧 `CalendarContract` 行数据用 `lib/calendar-contract.ts` 归一化成同一 `ExistingEvent` 形态（已实现+单测，等壳接入）
 - 剪贴板入口：输入框左侧「读剪贴板」按钮（`navigator.clipboard.readText`，需浏览器授权），读入文字后来源标为「剪贴板」——Web 端对路线②的最小演示
+- Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.3 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.query`/`calendar.insert`/`clipboard.read`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2，通知监听留 A4
 - 验证：单测 **177 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21）；E2E **20/20** 场景通过（新增读日历查重、内部冲突、剪贴板来源）；生产构建 `/` 路由 49 kB、**First Load JS 152 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期

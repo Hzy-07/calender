@@ -1,0 +1,4 @@
+# Gradle 启动脚本：Unix 版必须 LF，否则在 Git Bash / CI / macOS 上无法执行
+gradlew text eol=lf
+*.bat text eol=crlf
+gradle-wrapper.jar binary

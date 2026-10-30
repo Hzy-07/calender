@@ -1,0 +1,321 @@
+package org.doublehundred.calendaragent
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
+import org.json.JSONObject
+
+/**
+ * A1：最小 WebView 壳
+ *
+ * - 用 WebViewAssetLoader 从 assets/ 提供 Web demo 静态产物（https 域，fetch/localStorage 可用）
+ * - JS Bridge 协议见 docs/android-m1-plan.md §4
+ * - ACTION_SEND 文本分享注入 Web 层（图片分享留 A2）
+ */
+class MainActivity : Activity() {
+
+    companion object {
+        private const val TAG = "CalendarAgent"
+        private const val BASE_URL = "https://appassets.androidplatform.net/index.html"
+        private const val REQ_CALENDAR_PERMISSIONS = 4001
+        private val CALENDAR_PERMISSIONS = arrayOf(
+            Manifest.permission.READ_CALENDAR,
+            Manifest.permission.WRITE_CALENDAR,
+        )
+    }
+
+    private lateinit var webView: WebView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pageReady = false
+    private var pendingShare: JSONObject? = null
+
+    /** JSON 字符串转义后注入 JS 时更安全 */
+    private fun jsString(value: String): String = JSONObject.quote(value)
+
+    private val assetLoader: WebViewAssetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            // 静态产物直接放在 assets 根：Next.js 导出的 /_next/... 绝对路径才能命中
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.mediaPlaybackRequiresUserGesture = false
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                Log.d(TAG, "console: ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
+                return true
+            }
+        }
+        webView.webViewClient = object : WebViewClientCompat() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean {
+                val url = request.url.toString()
+                if (url.startsWith("https://appassets.androidplatform.net") || url.startsWith("about:")) {
+                    return false
+                }
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                pageReady = true
+                deliver(bootstrapEnvelope())
+                pendingShare?.let {
+                    deliver(it)
+                    pendingShare = null
+                }
+                deliverPermissions()
+            }
+        }
+        webView.addJavascriptInterface(Bridge(this), "CalendarBridge")
+        setContentView(webView)
+        webView.loadUrl(BASE_URL)
+        intent?.let { captureShareIntent(it) }
+    }
+
+    /** Web → Native 入口（Bridge.post 转交 UI 线程执行） */
+    fun handleBridgeMessage(raw: String) {
+        val request: JSONObject = runCatching { JSONObject(raw) }.getOrElse {
+            deliver(errorEnvelope("", "非法 JSON：" + (it.message ?: "parse error")))
+            return
+        }
+        val type = request.optString("type")
+        val requestId = request.optString("requestId")
+        val payload = request.optJSONObject("payload") ?: JSONObject()
+        when (type) {
+            "ping" -> deliver(reply("pong", requestId, JSONObject().put("ok", true)))
+            "calendar.permissions" -> deliverPermissions()
+            "calendar.query" -> queryCalendar(requestId, payload)
+            "calendar.insert" -> insertCalendar(requestId, payload)
+            "clipboard.read" -> readClipboard(requestId)
+            else -> deliver(errorEnvelope(requestId, "未知消息类型：$type"))
+        }
+    }
+
+    /* ---------- Native → Web ---------- */
+
+    fun deliver(envelope: JSONObject) {
+        val json = envelope.toString()
+        mainHandler.post {
+            if (!pageReady) return@post
+            webView.evaluateJavascript(
+                "window.__calendarBridge && window.__calendarBridge(${jsString(json)})",
+                null,
+            )
+        }
+    }
+
+    private fun reply(type: String, requestId: String, payload: JSONObject): JSONObject =
+        JSONObject()
+            .put("v", 1)
+            .put("type", type)
+            .put("requestId", requestId)
+            .put("payload", payload)
+
+    private fun errorEnvelope(requestId: String, message: String): JSONObject =
+        reply("error", requestId, JSONObject().put("message", message))
+
+    private fun bootstrapEnvelope(): JSONObject =
+        JSONObject().put("v", 1).put("type", "bootstrap").put(
+            "payload",
+            JSONObject()
+                .put("platform", "android")
+                .put("apiLevel", android.os.Build.VERSION.SDK_INT)
+                .put("timeZone", java.util.TimeZone.getDefault().id)
+                .put(
+                    "permissions",
+                    JSONObject()
+                        .put("read", wantsCalendarRead())
+                        .put("write", wantsCalendarWrite()),
+                ),
+        )
+
+    /* ---------- 日历 ---------- */
+
+    private fun wantsCalendarRead(): Boolean = CalendarStore.hasPermission(this, Manifest.permission.READ_CALENDAR)
+
+    private fun wantsCalendarWrite(): Boolean = CalendarStore.hasPermission(this, Manifest.permission.WRITE_CALENDAR)
+
+    private fun deliverPermissions() {
+        deliver(
+            reply(
+                "calendar.permissions.result",
+                "",
+                JSONObject().put("read", wantsCalendarRead()).put("write", wantsCalendarWrite()),
+            ),
+        )
+    }
+
+    private fun ensureCalendarPermissions() {
+        val missing = CALENDAR_PERMISSIONS.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            deliverPermissions()
+            return
+        }
+        requestPermissions(CALENDAR_PERMISSIONS, REQ_CALENDAR_PERMISSIONS)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CALENDAR_PERMISSIONS) deliverPermissions()
+    }
+
+    private fun queryCalendar(requestId: String, payload: JSONObject) {
+        val daysBack = payload.optInt("daysBack", 30)
+        val daysForward = payload.optInt("daysForward", 30)
+        if (!wantsCalendarRead()) {
+            ensureCalendarPermissions()
+            deliver(errorEnvelope(requestId, "没有日历读取权限"))
+            return
+        }
+        Thread {
+            val result = runCatching { CalendarStore.query(this, daysBack, daysForward) }
+            mainHandler.post {
+                result.fold(
+                    onSuccess = { rows ->
+                        deliver(
+                            reply(
+                                "calendar.query.result",
+                                requestId,
+                                JSONObject().put("rows", rows),
+                            ),
+                        )
+                    },
+                    onFailure = {
+                        deliver(errorEnvelope(requestId, "读取日历失败：" + (it.message ?: "unknown")))
+                    },
+                )
+            }
+        }.start()
+    }
+
+    private fun insertCalendar(requestId: String, payload: JSONObject) {
+        val events = payload.optJSONArray("events")
+        if (events == null) {
+            deliver(errorEnvelope(requestId, "calendar.insert 缺少 events"))
+            return
+        }
+        if (!wantsCalendarWrite()) {
+            ensureCalendarPermissions()
+            deliver(errorEnvelope(requestId, "没有日历写入权限"))
+            return
+        }
+        val calendarId = payload.optLong("calendarId", 0L)
+        Thread {
+            val result = runCatching { CalendarStore.insertAll(this, events, calendarId) }
+            mainHandler.post {
+                result.fold(
+                    onSuccess = { data ->
+                        deliver(reply("calendar.insert.result", requestId, data))
+                    },
+                    onFailure = {
+                        deliver(errorEnvelope(requestId, "写入日历失败：" + (it.message ?: "unknown")))
+                    },
+                )
+            }
+        }.start()
+    }
+
+    /* ---------- 剪贴板 ---------- */
+
+    private fun readClipboard(requestId: String) {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = manager.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(this).toString()
+        } else {
+            ""
+        }
+        deliver(reply("clipboard.read.result", requestId, JSONObject().put("text", text)))
+    }
+
+    /* ---------- 分享注入 ---------- */
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureShareIntent(intent)
+    }
+
+    private fun captureShareIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        val type = intent.type ?: ""
+        if (type.startsWith("image/")) {
+            Toast.makeText(this, "图片分享将在 A2 接入，本次请用文字分享", Toast.LENGTH_LONG).show()
+            return
+        }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val envelope = JSONObject().put("v", 1).put("type", "share.payload").put(
+            "payload",
+            JSONObject()
+                .put(
+                    "source",
+                    JSONObject()
+                        .put("type", "share")
+                        .put("capturedAt", System.currentTimeMillis())
+                        .put("originApp", intent.getStringExtra(Intent.EXTRA_REFERRER_NAME) ?: JSONObject.NULL),
+                )
+                .put("text", text),
+        )
+        if (pageReady) deliver(envelope) else pendingShare = envelope
+    }
+
+    /* ---------- 生命周期 ---------- */
+
+    override fun onDestroy() {
+        runCatching { webView.destroy() }
+        super.onDestroy()
+    }
+}
+
+/** @JavascriptInterface 只做线程转交，业务在 MainActivity 里处理 */
+class Bridge(private val activity: MainActivity) {
+    @JavascriptInterface
+    fun post(message: String) {
+        activity.runOnUiThread { activity.handleBridgeMessage(message) }
+    }
+}

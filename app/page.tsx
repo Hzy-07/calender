@@ -26,6 +26,7 @@ import {
 import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
+import { isNativeShell, startNativeBridge } from "@/lib/native-bridge";
 import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
@@ -393,6 +394,33 @@ export default function HomePage() {
     seedNonce.current += 1;
     setSeed({ text, nonce: seedNonce.current });
   }, []);
+
+  /* ---------- Android 壳（WebView Bridge）：bootstrap / 系统分享注入 ---------- */
+  useEffect(() => {
+    if (!isNativeShell()) return;
+    const stop = startNativeBridge((envelope) => {
+      if (envelope.type === "bootstrap") {
+        const payload = envelope.payload as
+          | { permissions?: { read?: boolean; write?: boolean } }
+          | undefined;
+        const canRead = Boolean(payload?.permissions?.read);
+        showToast(
+          canRead
+            ? "已连接 Android 壳：可读系统日历查重"
+            : "已连接 Android 壳：未授权读日历，暂按快照查重",
+          "info",
+        );
+      } else if (envelope.type === "share.payload") {
+        const payload = envelope.payload as { text?: string } | undefined;
+        const text = payload?.text?.trim();
+        if (text) {
+          handleQuickExample(text);
+          showToast("已接收系统分享内容", "success");
+        }
+      }
+    });
+    return stop;
+  }, [handleQuickExample, showToast]);
 
   const activeSession: ChatSession | null = chat.activeSession;
   const configured = isSettingsComplete(settings);

@@ -1,0 +1,12 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+# Web demo 静态产物由 scripts/build-webview.mjs 生成
+app/src/main/assets/

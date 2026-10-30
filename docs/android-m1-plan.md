@@ -195,6 +195,42 @@ event.reminderMinutes?.let { minutes ->
 | 步骤 | 内容 | 验收 |
 | --- | --- | --- |
 | A1 | WebView 壳 + 静态产物打包 + `ACTION_SEND` 注入 | 分享一张截图 → Web 收到并解析出表格；E2E 手动清单通过 |
+
+### 7.1 A1 实现记录（2026-10-30，可构建）
+
+**已落地**（`android/` 与 Web 侧 `scripts/build-webview.mjs`、`lib/native-bridge.ts`）：
+
+| 层 | 文件 | 作用 |
+| --- | --- | --- |
+| 构建 | `android/settings.gradle.kts`、`android/build.gradle.kts`、`android/app/build.gradle.kts` | AGP 8.7.3 + Kotlin 2.0.21，`compileSdk 35` / `minSdk 26` / `targetSdk 35`，包名 `org.doublehundred.calendaragent` |
+| 壳 | `android/app/src/main/java/org/doublehundred/calendaragent/MainActivity.kt` | `WebViewAssetLoader`（`"/"` → assets 根）+ `CalendarBridge` JS 接口 + `ACTION_SEND` 文本注入 + 权限申请 |
+| 数据 | `.../CalendarStore.kt` | `CalendarContract.Instances` 读（`uid=cc:<eventId>@<begin>`）、`Events`+`Reminders` 写、`primaryCalendarId` 选取 |
+| Web 适配 | `lib/native-bridge.ts` | `isNativeShell()` / `requestNative()` / `startNativeBridge()`，bootstrap 与 `share.payload` 分发 |
+| 打包 | `scripts/build-webview.mjs`（`pnpm build:webview`） | `NEXT_STATIC_EXPORT=1` 静态导出 `out/` → `android/app/src/main/assets/` |
+
+**构建命令（CLI 复现）**：
+
+```powershell
+# 1) 前置：JDK 21（%USERPROFILE%\tools\jdk-21.0.13）+ SDK 路径（android/local.properties）
+$env:JAVA_HOME = "$env:USERPROFILE\tools\jdk-21.0.13"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+# 2) 先出 Web 产物（仓库根执行）
+node scripts/build-webview.mjs
+# 3) 再打 APK
+cd android; .\gradlew.bat assembleDebug
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk（≈2.3 MB，21 个 assets 文件）
+```
+
+Android Studio 打开 `android/` 目录即可（自动同步 Gradle；JDK 选 21，SDK 指向 `%LOCALAPPDATA%\Android\Sdk`）。
+
+**三个必须知道的坑（均已修，勿回退）**：
+
+1. **`const val` 不能是 Array**：`private const val CALENDAR_PERMISSIONS = arrayOf(...)` 编译报 `Const 'val' has type 'kotlin.Array<kotlin.String>'`，改 `private val`。
+2. **AGP 会静默丢弃下划线开头的目录**：`mergeDebugAssets` 后 APK 里 `assets/_next/**` 全部消失（只剩 index.html，WebView 白屏）。`build-webview.mjs` 已把 `_next/` 改名 `web_next/`、`_not-found/` 改名 `not-found-dir/`，并把文本产物里的路径引用同步替换；脚本末尾会校验「无下划线目录 / 无 `/_next/` 残留」，不通过直接失败。
+3. **Gradle JVM 不读 Windows 系统代理**：`%USERPROFILE%\.gradle\gradle.properties` 里需写 `systemProp.https.proxyHost=127.0.0.1` / `proxyPort=7897`（Clash mixed-port），否则 wrapper 校验 distributionUrl 失败。
+
+**A1 已验/待验**：`assembleDebug` 成功、APK 内 21 个 assets 与 `android/app/src/main/assets` 一一对应；Web 侧 `tsc --noEmit` 0 错误、vitest 177 全绿。真机/模拟器上的「分享 → 解析 → 表格」与 Bridge 往返留待 Android Studio 安装验收。
+
 | A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
 | A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
 | A4 | 前台剪贴板按钮 + 通知监听（内测） | 微信通知「明天 10 点开会」→ 生成日程；同会议多 App 推送只产生 1 条（U1 聚合） |
@@ -212,6 +248,6 @@ event.reminderMinutes?.let { minutes ->
 
 ## 9. 未决
 
-- U-A1：Web 产物用 `file:///android_asset` 还是内嵌 `WebViewAssetLoader`（后者才能用 `fetch`/Service Worker，推荐）。
+- U-A1：~~Web 产物用 `file:///android_asset` 还是内嵌 `WebViewAssetLoader`~~ → **已定**：`WebViewAssetLoader` + `https://appassets.androidplatform.net/index.html`（A1 已按此实现）。
 - U-A2：`calendar.insert` 是否要在原生侧再跑一次「标题+时间」查重（双保险 vs 逻辑分叉）——倾向不在原生重复实现，只做回读核对。
 - U-A3：包名与签名密钥（放 `keystore/` 忽略提交，见 Gitea 备份规范）。
