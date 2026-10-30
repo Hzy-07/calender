@@ -42,10 +42,39 @@ await page.evaluate(() => {
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForSelector('[data-testid="composer-textarea"]', { timeout: 20000 });
 
+/**
+ * reload 后 bridge 偶发「原生调用超时」（页面刚重建、首次 permissions 请求打空），
+ * 这里点一下顶栏「读取系统日历」重试，等它真的读出来再继续。
+ */
+async function ensureNativeCalendarReady() {
+  const refresh = page.locator('[data-testid="refresh-native-calendar"]');
+  if ((await refresh.count()) === 0) {
+    await page.waitForTimeout(2000);
+    if ((await refresh.count()) === 0) throw new Error("壳内没有「读取系统日历」按钮，Bridge 未就绪");
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const label = ((await refresh.textContent()) ?? "").trim();
+    if (label.includes("系统日历 ·")) return;
+    await refresh.click({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+  }
+  throw new Error(`系统日历一直没读出来：${(await refresh.textContent()) ?? ""}`);
+}
+
+await page.waitForTimeout(2000);
+await ensureNativeCalendarReady();
+console.log("✓ 壳内系统日历已就绪");
+
 async function shot(name) {
-  // 收起软键盘再截图，避免可视区域被键盘压缩
+  // 收起软键盘、关掉临时 toast 再截图，避免可视区域被压缩/遮挡
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await page.waitForTimeout(300);
+  await page
+    .locator('[data-testid="toast"] button[aria-label="关闭提示"], [data-testid="toast"] button')
+    .last()
+    .click({ timeout: 1500 })
+    .catch(() => {});
+  await page.locator('[data-testid="toast"]').waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
   await page.screenshot({ path: `${ARTIFACTS}/${name}.png` });
   console.log(`      截图：${ARTIFACTS}/${name}.png`);
 }
@@ -97,13 +126,21 @@ await page.keyboard.press("Enter");
 await page.locator('[data-testid="write-native-calendar"]').first().waitFor({ state: "visible", timeout: 30000 });
 // 这条消息可能被判重而默认不勾选；全选后写，正好验证「写进指定日历」
 await page.locator('[data-testid="event-checkbox"]').first().waitFor({ state: "visible", timeout: 15000 });
-if ((await page.locator('[data-testid="event-checkbox"]:checked').count()) === 0) {
-  await page.locator('[data-testid="event-checkbox"]').first().check();
-}
+// 可能被判重而默认不勾选：用 DOM click 逐个勾上（React 会收到 click）；
+// 不用 Playwright 的 check()，它和设备端重渲染会抢状态。
+await page.evaluate(() => {
+  document
+    .querySelectorAll('[data-testid="event-checkbox"]')
+    .forEach((el) => {
+      if (el instanceof HTMLInputElement && !el.checked) el.click();
+    });
+});
+await page.waitForTimeout(600);
+const writeButton = page.locator('[data-testid="write-native-calendar"]').last();
+await writeButton.waitFor({ state: "visible", timeout: 15000 });
 // 收起键盘后再点，避免 visualViewport 偏移导致坐标点击错位
 await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 await page.waitForTimeout(400);
-const writeButton = page.locator('[data-testid="write-native-calendar"]').last();
 await writeButton.click();
 // 上一个 toast 可能还挂着（「设置已保存到本机」），等写入结果的文案出现
 await page

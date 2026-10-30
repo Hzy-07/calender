@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pageReady = false
     private var pendingShare: JSONObject? = null
+    /** 待回应的 calendar.permissions 请求 id（回包要带回，否则 Web 侧会超时） */
+    private var pendingPermissionRequestId = ""
     /** 稳定引用，供 onDestroy 注销通知监听 */
     private val notificationHandler: (JSONObject) -> Unit = { onNotificationPosted(it) }
 
@@ -135,7 +137,11 @@ class MainActivity : Activity() {
         val payload = request.optJSONObject("payload") ?: JSONObject()
         when (type) {
             "ping" -> deliver(reply("pong", requestId, JSONObject().put("ok", true)))
-            "calendar.permissions" -> deliverPermissions()
+            "calendar.permissions" -> {
+                // 必须把 requestId 记下来并回传，否则 Web 侧的 Promise 永远等不到回应
+                pendingPermissionRequestId = requestId
+                ensureCalendarPermissions()
+            }
             "calendar.query" -> queryCalendar(requestId, payload)
             "calendar.insert" -> insertCalendar(requestId, payload)
             "calendar.ensure" -> ensureCalendar(requestId)
@@ -229,11 +235,14 @@ class MainActivity : Activity() {
 
     private fun wantsCalendarWrite(): Boolean = CalendarStore.hasPermission(this, Manifest.permission.WRITE_CALENDAR)
 
+    /** 回权限结果；requestId 为空时取正在等待的那个请求（bootstrap 主动下发时两者都为空） */
     private fun deliverPermissions() {
+        val requestId = pendingPermissionRequestId
+        pendingPermissionRequestId = ""
         deliver(
             reply(
                 "calendar.permissions.result",
-                "",
+                requestId,
                 JSONObject().put("read", wantsCalendarRead()).put("write", wantsCalendarWrite()),
             ),
         )

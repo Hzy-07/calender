@@ -364,6 +364,8 @@ content query events → 新增行 calendar_id=2（选 id=1 时则写进 calenda
 
 脚本：`scripts/android-device-settings-calendar.mjs`（`TARGET_CALENDAR_ID=2` 指定目标；截图 `e2e/artifacts/25-device-settings-calendar.png`、`26-device-write-target-calendar.png`）。
 
+**顺带修掉的真实 bug**：`calendar.permissions` 的回包原本 `requestId` 写死为 `""`（只为 bootstrap 设计），而 Web 侧 `requestCalendarPermissions()` 用 requestId 匹配 Promise ⇒ **每次手动点「读取系统日历」都会等 5s 后报「原生调用超时：calendar.permissions」**。现在 `MainActivity` 记录 `pendingPermissionRequestId` 并在回包里带回，权限授予回调也用它回填；bootstrap 主动下发时仍为空（Web 侧本就不等它）。
+
 ### 7.8 布局修复：输入框固定在底部（2026-10-30）
 
 **现象**：手机上整页可以上下滚，输入框跟着内容一起滚走，不在底部固定。
