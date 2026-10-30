@@ -1,0 +1,408 @@
+/* 日历预览（月 / 3 日 / 日） */
+
+.wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.navGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.title {
+  margin: 0 auto 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewSwitch {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+
+.viewBtn {
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted, #666);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.viewBtn + .viewBtn {
+  border-left: 1px solid var(--border);
+}
+
+.viewBtnActive {
+  background: var(--accent, #3b6ef5);
+  color: #fff;
+}
+
+/* ---------------- 月视图 ---------------- */
+
+.monthWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.weekdayRow {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+
+.weekdayCell {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--fg-muted, #666);
+  text-align: center;
+}
+
+.monthGrid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.weekRow {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.dayCell {
+  min-height: 0;
+  padding: 4px 6px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.dayCell:last-child {
+  border-right: 0;
+}
+
+.dayCell:hover {
+  background: var(--surface-hover, rgba(59, 110, 245, 0.06));
+}
+
+.dayCellMuted {
+  opacity: 0.45;
+}
+
+.dayNumber {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.todayNumber {
+  background: var(--accent, #3b6ef5);
+  color: #fff;
+}
+
+.chipList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chipText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chipDot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.parsed {
+  background: rgba(59, 110, 245, 0.16);
+  color: #1e4fd8;
+}
+
+.system {
+  background: rgba(15, 157, 88, 0.16);
+  color: #0b7a43;
+}
+
+.snapshot {
+  background: rgba(232, 113, 10, 0.16);
+  color: #b3540a;
+}
+
+.moreChip {
+  font-size: 11px;
+  color: var(--fg-muted, #666);
+  padding-left: 6px;
+}
+
+/* ---------------- 3 日 / 日视图 ---------------- */
+
+.timeWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.timeHeader {
+  flex: none;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.gutterHeader {
+  flex: none;
+  width: 56px;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--fg-muted, #666);
+  text-align: right;
+}
+
+.dayHead {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.dayHeadWeek {
+  font-size: 11px;
+  color: var(--fg-muted, #666);
+}
+
+.dayHeadNumber {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.allDayRow {
+  flex: none;
+  display: flex;
+  min-height: 30px;
+  border-bottom: 1px solid var(--border);
+  max-height: 90px;
+  overflow-y: auto;
+}
+
+.allDayCell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 4px;
+  border-left: 1px solid var(--border);
+}
+
+.allDayChip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timelineScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.timelineInner {
+  display: flex;
+  position: relative;
+}
+
+.hourGutter {
+  flex: none;
+  width: 56px;
+}
+
+.hourLabel {
+  font-size: 10px;
+  color: var(--fg-muted, #666);
+  text-align: right;
+  padding-right: 6px;
+  transform: translateY(-6px);
+}
+
+.dayColumn {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  border-left: 1px solid var(--border);
+}
+
+.hourLine {
+  border-bottom: 1px solid var(--border);
+}
+
+.nowLine {
+  position: absolute;
+  left: 56px;
+  right: 0;
+  height: 2px;
+  background: #ea4335;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.nowLine::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ea4335;
+}
+
+.timeEvent {
+  position: absolute;
+  z-index: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border-left: 3px solid currentColor;
+  font-size: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.timeEventTitle {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.timeEventTime {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.emptyHint {
+  flex: none;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--fg-muted, #666);
+  border-top: 1px solid var(--border);
+}
+
+.hiddenMarker {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  /* 窄屏：标题单独占一行，下面一行放「今天 / 前后 / 视图切换」 */
+  .title {
+    order: -1;
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  .weekdayCell {
+    font-size: 11px;
+    padding: 4px 2px;
+  }
+
+  .dayCell {
+    padding: 2px 3px;
+  }
+
+  .chip {
+    font-size: 10px;
+    padding: 0 3px;
+  }
+
+  .gutterHeader,
+  .hourGutter {
+    width: 44px;
+  }
+
+  .nowLine {
+    left: 44px;
+  }
+}

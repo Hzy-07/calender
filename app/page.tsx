@@ -40,10 +40,16 @@ import {
 } from "@/lib/native-bridge";
 import { parseCalendarContractRows } from "@/lib/calendar-contract";
 import { toNativeInsertEvents, verifyInsertedEvents } from "@/lib/native-insert";
+import {
+  previewEventsFromExisting,
+  previewEventsFromParsed,
+  type PreviewEvent,
+} from "@/lib/calendar-grid";
 import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
 import Sidebar from "@/components/Sidebar";
+import CalendarPreview from "@/components/CalendarPreview";
 import Composer, { type ComposerSeed, type ComposerSendInput } from "@/components/Composer";
 import MessageList from "@/components/MessageList";
 import EventEditDialog from "@/components/EventEditDialog";
@@ -100,6 +106,8 @@ export default function HomePage() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  /** 日历预览（月 / 3 日 / 日）是否占满主区域 */
+  const [showPreview, setShowPreview] = useState(false);
   const [showImportGuide, setShowImportGuide] = useState(false);
   const [importFileName, setImportFileName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -660,6 +668,18 @@ export default function HomePage() {
   const configured = isSettingsComplete(settings);
   const hasMessages = Boolean(activeSession && activeSession.messages.length > 0);
 
+  /* 日历预览的数据：本次会话解析出的日程 + 壳内系统日历 + Web 端 .ics 快照 */
+  const previewEvents = useMemo<PreviewEvent[]>(() => {
+    const parsed = (activeSession?.messages ?? []).flatMap((message) =>
+      message.role === "assistant" ? previewEventsFromParsed(message.events ?? [], "parsed", `${message.id}:`) : [],
+    );
+    const system = nativeCalendar
+      ? previewEventsFromExisting(nativeCalendar.events, "system")
+      : [];
+    const snapshotEvents = snapshot ? previewEventsFromExisting(snapshot.events, "snapshot") : [];
+    return [...parsed, ...system, ...snapshotEvents];
+  }, [activeSession, nativeCalendar, snapshot]);
+
   return (
     <div className={styles.app}>
       <Sidebar
@@ -696,7 +716,7 @@ export default function HomePage() {
               {configured ? `模型：${settings.model}` : "示例模式 · 未配置 Key"}
             </span>
           </div>
-          {nativeShell ? (
+          {nativeShell && !showPreview ? (
             <button
               type="button"
               className={`btn btn-sm ${styles.headerBtn}`}
@@ -712,21 +732,33 @@ export default function HomePage() {
                   : "读取系统日历"}
             </button>
           ) : null}
+          {!showPreview ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${styles.headerBtn}`}
+              data-testid="open-snapshot"
+              data-stale={snapshotStale ? "1" : undefined}
+              title={
+                snapshotStale
+                  ? "快照已超过 24 小时，可能漏掉新日程；建议重新导入系统日历导出的 .ics"
+                  : "导入系统日历导出的 .ics，解析时会先查重，避免重复添加"
+              }
+              onClick={() => setShowSnapshot(true)}
+            >
+              {snapshot
+                ? `日历快照 · ${snapshot.events.length}${snapshotStale ? "（已过期）" : ""}`
+                : "日历快照"}
+            </button>
+          ) : null}
           <button
             type="button"
             className={`btn btn-sm ${styles.headerBtn}`}
-            data-testid="open-snapshot"
-            data-stale={snapshotStale ? "1" : undefined}
-            title={
-              snapshotStale
-                ? "快照已超过 24 小时，可能漏掉新日程；建议重新导入系统日历导出的 .ics"
-                : "导入系统日历导出的 .ics，解析时会先查重，避免重复添加"
-            }
-            onClick={() => setShowSnapshot(true)}
+            data-testid="open-preview"
+            data-active={showPreview ? "1" : undefined}
+            title={showPreview ? "返回对话" : "日历预览（月 / 3 日 / 日）"}
+            onClick={() => setShowPreview((prev) => !prev)}
           >
-            {snapshot
-              ? `日历快照 · ${snapshot.events.length}${snapshotStale ? "（已过期）" : ""}`
-              : "日历快照"}
+            {showPreview ? "返回对话" : "日历"}
           </button>
           <button
             type="button"
@@ -738,7 +770,11 @@ export default function HomePage() {
           </button>
         </header>
 
-        <div className={styles.scrollArea} ref={composerFocusRef}>
+        {showPreview ? (
+          <CalendarPreview events={previewEvents} onClose={() => setShowPreview(false)} />
+        ) : (
+          <>
+            <div className={styles.scrollArea} ref={composerFocusRef}>
           {!hasMessages ? (
             <section className={styles.hero}>
               <div className={styles.heroBadge}>M0 · Web demo</div>
@@ -822,6 +858,8 @@ export default function HomePage() {
             }
           />
         </div>
+          </>
+        )}
       </main>
 
       {settingsLoaded && showOnboarding && (

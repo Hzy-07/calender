@@ -664,6 +664,41 @@ async function main() {
     await shot(page, "13-clipboard-source");
   })();
 
+  await check("日历预览：月 / 3 日 / 日三视图可切换且有日程方块", async () => {
+    await page.click('[data-testid="open-preview"]');
+    await page.locator('[data-testid="calendar-preview"]').waitFor({ state: "visible", timeout: 10000 });
+
+    // 月视图：6 周 × 7 天 = 42 格，且至少有一个日程 chip
+    const dayCells = await page.locator('[data-testid="preview-day"]').count();
+    assert(dayCells === 42, `月视图应有 42 个日期格，实际：${dayCells}`);
+    const chips = await page.locator('[data-testid="preview-chip"]').count();
+    assert(chips > 0, "月视图没有渲染出任何日程 chip");
+    const monthTitle = (await page.locator('[data-testid="preview-title"]').textContent())?.trim() ?? "";
+    assert(/年.*月/.test(monthTitle), `月视图标题不对：${monthTitle}`);
+    await shot(page, "30-preview-month");
+
+    // 3 日视图：3 列时间轴
+    await page.click('[data-testid="preview-view-3day"]');
+    await page.locator('[data-testid="preview-time"]').waitFor({ state: "visible", timeout: 10000 });
+    const columns = await page.locator('[data-testid="preview-day-column"]').count();
+    assert(columns === 3, `3 日视图应有 3 列，实际：${columns}`);
+    await shot(page, "31-preview-3day");
+
+    // 日视图：1 列，标题带星期
+    await page.click('[data-testid="preview-view-day"]');
+    const dayColumns = await page.locator('[data-testid="preview-day-column"]').count();
+    assert(dayColumns === 1, `日视图应有 1 列，实际：${dayColumns}`);
+    const dayTitle = (await page.locator('[data-testid="preview-title"]').textContent())?.trim() ?? "";
+    assert(/周[日一二三四五六]/.test(dayTitle), `日视图标题应带星期：${dayTitle}`);
+    await shot(page, "32-preview-day");
+
+    // 回到月视图再关闭，确认能退回对话
+    await page.click('[data-testid="preview-view-month"]');
+    await page.click('[data-testid="preview-close"]');
+    await page.locator('[data-testid="calendar-preview"]').waitFor({ state: "hidden", timeout: 10000 });
+    await page.locator('[data-testid="composer-textarea"]').waitFor({ state: "visible", timeout: 10000 });
+  })();
+
   await check("Android 壳：Bridge 读系统日历后查重并标「已存在」", async () => {
     // 用 addInitScript 假装成 WebView 壳：暴露 window.CalendarBridge，并在页面就绪后下发 bootstrap
     await context.addInitScript(() => {
