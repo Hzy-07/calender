@@ -696,6 +696,24 @@ async function main() {
             setTimeout(() => reply("calendar.permissions", { read: true, write: true }), 10);
           } else if (envelope.type === "calendar.query") {
             setTimeout(() => reply("calendar.query", { rows }), 10);
+          } else if (envelope.type === "calendar.insert") {
+            const events = envelope.payload?.events ?? [];
+            const inserted = events.map((item, index) => {
+              const start = Date.parse(item.startAt);
+              rows.push({
+                _ID: `cc:${900 + index}@${start}`,
+                TITLE: item.title,
+                DTSTART: start,
+                DTEND: item.endAt ? Date.parse(item.endAt) : start + 60 * 60 * 1000,
+                ALL_DAY: item.allDay ? 1 : 0,
+                EVENT_TIMEZONE: item.timeZone ?? "Asia/Shanghai",
+                RRULE: item.rrule ?? null,
+                EVENT_LOCATION: item.location ?? null,
+                CALENDAR_ID: 1,
+              });
+              return { title: item.title, id: 900 + index };
+            });
+            setTimeout(() => reply("calendar.insert", { inserted, failed: [] }), 10);
           }
         },
       };
@@ -743,6 +761,27 @@ async function main() {
     await table.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await shot(page, "15-native-calendar-dedupe");
+
+    // 写系统日历：只写勾选且未判重的 1 条，写后回读核对
+    const writeBtn = table.locator('[data-testid="write-native-calendar"]');
+    await writeBtn.waitFor({ state: "visible", timeout: 10000 });
+    await writeBtn.click();
+    await page.waitForFunction(() => document.body.innerText.includes("回读核对通过"), {
+      timeout: 20000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.querySelector('[data-testid="refresh-native-calendar"]');
+        return Boolean(btn && btn.textContent && btn.textContent.includes("系统日历 · 2"));
+      },
+      { timeout: 20000 },
+    );
+    const toastText = await page.locator('[data-testid="toast"]').innerText();
+    assert(
+      toastText.includes("已写入系统日历 1 条"),
+      `写入提示应说明写入 1 条，实际：${toastText}`,
+    );
+    await shot(page, "16-native-write-verify");
   })();
 
   console.log("\n== 截图与产物 ==");

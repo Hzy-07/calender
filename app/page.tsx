@@ -27,8 +27,15 @@ import {
 import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
-import { isNativeShell, queryCalendarNative, requestCalendarPermissions, startNativeBridge } from "@/lib/native-bridge";
+import {
+  insertCalendarNative,
+  isNativeShell,
+  queryCalendarNative,
+  requestCalendarPermissions,
+  startNativeBridge,
+} from "@/lib/native-bridge";
 import { parseCalendarContractRows } from "@/lib/calendar-contract";
+import { toNativeInsertEvents, verifyInsertedEvents } from "@/lib/native-insert";
 import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
@@ -109,6 +116,7 @@ export default function HomePage() {
     loadedAt: number;
   } | null>(null);
   const [nativeBusy, setNativeBusy] = useState(false);
+  const [writingMessageId, setWritingMessageId] = useState<string | null>(null);
   const [nativeShell, setNativeShell] = useState(false);
   /** 快照超过 24h 视为过期：提示重新导入，避免拿旧日历做查重 */
   const snapshotStale = Boolean(snapshot && Date.now() - snapshot.importedAt > 24 * 60 * 60 * 1000);
@@ -411,6 +419,15 @@ export default function HomePage() {
     setSeed({ text, nonce: seedNonce.current });
   }, []);
 
+  /* 从系统日历读一次并归一化（写入后的回读核对也复用它） */
+  const queryNativeEvents = useCallback(async () => {
+    const { rows } = await queryCalendarNative(30, 30);
+    return parseCalendarContractRows(rows, {
+      source: "calendar-contract",
+      fallbackTimeZone: browserTimeZone(),
+    });
+  }, []);
+
   /* ---------- Android 壳：读系统日历（权限 → calendar.query → 归一化 → 查重） ---------- */
   const refreshNativeCalendar = useCallback(async () => {
     if (!isNativeShell()) return;
@@ -421,11 +438,7 @@ export default function HomePage() {
         showToast("未授权读日历，暂按 .ics 快照查重", "info");
         return;
       }
-      const { rows } = await queryCalendarNative(30, 30);
-      const parsed = parseCalendarContractRows(rows, {
-        source: "calendar-contract",
-        fallbackTimeZone: browserTimeZone(),
-      });
+      const parsed = await queryNativeEvents();
       setNativeCalendar({ events: parsed.events, loadedAt: Date.now() });
       showToast(
         `已从系统日历读取 ${parsed.events.length} 条（前后 30 天），写入前会先查重`,
@@ -439,7 +452,57 @@ export default function HomePage() {
     } finally {
       setNativeBusy(false);
     }
-  }, [showToast]);
+  }, [queryNativeEvents, showToast]);
+
+  /* ---------- Android 壳：写系统日历（写后回读核对） ---------- */
+  const handleWriteNative = useCallback(
+    async (message: AssistantMessage) => {
+      const checked = new Set(message.checkedIds ?? []);
+      const events = (message.events ?? []).filter((event) => checked.has(event.id));
+      if (events.length === 0) {
+        showToast("请先勾选至少一条日程", "error");
+        return;
+      }
+      setWritingMessageId(message.id);
+      try {
+        const result = await insertCalendarNative(toNativeInsertEvents(events));
+        let refreshed: ExistingEvent[] = nativeCalendar?.events ?? [];
+        let verify: { verified: number; missing: string[] } = {
+          verified: 0,
+          missing: result.inserted.map((item) => item.title),
+        };
+        try {
+          const parsed = await queryNativeEvents();
+          refreshed = parsed.events;
+          verify = verifyInsertedEvents(result.inserted, parsed.events);
+        } catch {
+          // 回读失败不掩盖写入结果本身
+        }
+        setNativeCalendar({ events: refreshed, loadedAt: Date.now() });
+        if (result.failed.length > 0) {
+          showToast(
+            `已写入 ${result.inserted.length} 条，${result.failed.length} 条失败：${result.failed[0].error}`,
+            "error",
+          );
+        } else if (verify.missing.length > 0) {
+          showToast(
+            `已写入 ${result.inserted.length} 条，但回读没找到「${verify.missing[0]}」，请到系统日历确认`,
+            "error",
+          );
+        } else {
+          showToast(`已写入系统日历 ${result.inserted.length} 条（回读核对通过）`, "success");
+        }
+      } catch (error) {
+        showToast(
+          `写入系统日历失败：${error instanceof Error ? error.message : "未知错误"}`,
+          "error",
+        );
+      } finally {
+        setWritingMessageId(null);
+      }
+    },
+    [nativeCalendar, queryNativeEvents, showToast],
+  );
 
   /* ---------- Android 壳（WebView Bridge）：bootstrap / 系统分享注入 ---------- */
   useEffect(() => {
@@ -613,6 +676,8 @@ export default function HomePage() {
               onOpenSettings={() => setShowSettings(true)}
               duplicatesByMessage={duplicatesByMessage}
               conflictsByMessage={conflictsByMessage}
+              onWriteToCalendar={nativeShell ? handleWriteNative : undefined}
+              writingMessageId={writingMessageId}
             />
           )}
         </div>

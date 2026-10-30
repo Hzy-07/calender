@@ -47,6 +47,9 @@ export interface CalendarTableProps {
    * 只提示、不阻止导出——冲突不等于重复，用户自己判断要不要改时间。
    */
   conflicts?: Record<string, string>;
+  /** Android 壳里直接写系统日历（浏览器里不传这个 prop，按钮不出现） */
+  onWriteToCalendar?: () => void;
+  writing?: boolean;
 }
 
 const INFERRED_FIELDS: Array<{ key: keyof ParsedEvent["inferred"]; label: string }> = [
@@ -136,6 +139,8 @@ export default function CalendarTable({
   copied = false,
   duplicates,
   conflicts,
+  onWriteToCalendar,
+  writing = false,
 }: CalendarTableProps): JSX.Element {
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const duplicateCount = useMemo(
@@ -449,6 +454,29 @@ export default function CalendarTable({
             </button>
           </>
         )}
+        {onWriteToCalendar ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onWriteToCalendar}
+            data-testid="write-native-calendar"
+            disabled={writing || checkedIds.length === 0}
+            title={
+              checkedIds.length === 0
+                ? "请先勾选至少一条日程"
+                : "把勾选的日程直接写入手机系统日历（写入后会回读核对）"
+            }
+          >
+            {writing ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                正在写入…
+              </>
+            ) : (
+              "写入系统日历"
+            )}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn"

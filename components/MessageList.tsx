@@ -37,6 +37,9 @@ interface MessageListProps {
   duplicatesByMessage?: Record<string, Record<string, DuplicateRef>>;
   /** 内部时间重叠：messageId → (eventId → 人话描述) */
   conflictsByMessage?: Record<string, Record<string, string>>;
+  /** Android 壳里把勾选日程直接写入系统日历（浏览器里不传，按钮不出现） */
+  onWriteToCalendar?: (message: AssistantMessage) => void;
+  writingMessageId?: string | null;
 }
 
 /** 输入来源人话标签（三路线：图片 / 文字 / 剪贴板 / 通知 / 分享） */
@@ -199,6 +202,8 @@ export default function MessageList({
   onOpenSettings,
   duplicatesByMessage,
   conflictsByMessage,
+  onWriteToCalendar,
+  writingMessageId = null,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -344,6 +349,10 @@ export default function MessageList({
                     copied={copiedId === message.id}
                     duplicates={duplicatesByMessage?.[message.id]}
                     conflicts={conflictsByMessage?.[message.id]}
+                    onWriteToCalendar={
+                      onWriteToCalendar ? () => onWriteToCalendar(message) : undefined
+                    }
+                    writing={writingMessageId === message.id}
                   />
 
                   <div className={styles.assistantMeta} data-testid="assistant-meta">

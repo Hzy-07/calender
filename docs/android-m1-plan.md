@@ -254,6 +254,24 @@ Web 侧现在能在壳里直接拿系统日历做写前查重，浏览器里行�
 
 **验证**：`e2e/run.mjs` 新增用例「Android 壳：Bridge 读系统日历后查重并标『已存在』」——用 `context.addInitScript` 伪造 `window.CalendarBridge`（应答 `calendar.permissions` / `calendar.query`，并主动下发 `bootstrap`），断言顶栏出现「系统日历 · 1」、解析同名日程后出现「已存在」徽标且只剩 1 条勾选（截图 `e2e/artifacts/15-native-calendar-dedupe.png`）。e2e 21/21 通过。
 
+### 7.3 A3 实现记录：写系统日历 + 回读核对（2026-10-30）
+
+| 文件 | 改动 |
+| --- | --- |
+| `lib/native-insert.ts`（新） | `toNativeInsertEvent(s)`：`ParsedEvent` → 原生 `insertOne` 认识的字段白名单（`title`/`startAt`/`endAt`/`allDay`/`timeZone`/`rrule`/`location`/`reminderMinutes`），空值不下发；`verifyInsertedEvents(inserted, existing)`：写入后按「标题 + 开始日」核对（标题一致即视为命中，兼容系统改写开始时刻），返回 `{verified, missing}` |
+| `components/CalendarTable.tsx` | 新增可选 `onWriteToCalendar` / `writing`：壳里在「导出 .ics」旁多一个「写入系统日历」按钮（`data-testid="write-native-calendar"`），浏览器不传该 prop 则不渲染 |
+| `components/MessageList.tsx` | 透传 `onWriteToCalendar(message)` 与 `writingMessageId` |
+| `app/page.tsx` | `handleWriteNative(message)`：取勾选事件 → `insertCalendarNative` → **回读**（`queryNativeEvents`）→ `verifyInsertedEvents` → 刷新 `nativeCalendar`；提示区分「全部写入且回读通过」「部分失败」「写入成功但回读没找到」三种 |
+
+行为约定：
+- 只写勾选条目；重复项默认未勾选，因此默认不会被重复写入。用户手动勾选重复项则按用户意愿写入。
+- 部分失败不回滚（原生 `insertAll` 逐条写、逐条报错），toast 里给第一条失败原因。
+- 写完立刻回读：系统日历改写/丢弃的事件会被识别为「回读没找到」，提示用户去系统日历确认，而不是假装成功。
+- 回读失败（Bridge 超时等）不掩盖写入结果，只降级为「无法核对」。
+
+**验证**：`tests/native-insert.test.ts` 7 个用例（字段白名单、空标题回退、全天事件、批量顺序、核对命中/退化命中/missing）；e2e 在原生用例里扩展「点『写入系统日历』→ 提示『已写入系统日历 1 条（回读核对通过）』→ 顶栏变『系统日历 · 2』」（截图 `e2e/artifacts/16-native-write-verify.png`）。单测 184 全绿、e2e 21/21。
+
+
 | A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
 | A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
 | A4 | 前台剪贴板按钮 + 通知监听（内测） | 微信通知「明天 10 点开会」→ 生成日程；同会议多 App 推送只产生 1 条（U1 聚合） |
