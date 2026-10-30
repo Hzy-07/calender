@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/run.mjs",
-    "build:webview": "node scripts/build-webview.mjs"
+    "build:webview": "node scripts/build-webview.mjs",
+    "verify:webview": "node scripts/verify-webview-assets.mjs"
   },
   "dependencies": {
     "next": "15.5.28",

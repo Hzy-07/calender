@@ -39,6 +39,7 @@ pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src
 $env:JAVA_HOME = "$env:USERPROFILE\tools\jdk-21.0.13"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 node scripts/build-webview.mjs      # Web 产物 → android/app/src/main/assets（先跑这一步）
+node scripts/verify-webview-assets.mjs   # 可选：用 Chrome 验证改名后的静态产物能加载、无 404
 cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
 ```
 

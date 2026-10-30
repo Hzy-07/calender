@@ -229,7 +229,9 @@ Android Studio 打开 `android/` 目录即可（自动同步 Gradle；JDK 选 21
 2. **AGP 会静默丢弃下划线开头的目录**：`mergeDebugAssets` 后 APK 里 `assets/_next/**` 全部消失（只剩 index.html，WebView 白屏）。`build-webview.mjs` 已把 `_next/` 改名 `web_next/`、`_not-found/` 改名 `not-found-dir/`，并把文本产物里的路径引用同步替换；脚本末尾会校验「无下划线目录 / 无 `/_next/` 残留」，不通过直接失败。
 3. **Gradle JVM 不读 Windows 系统代理**：`%USERPROFILE%\.gradle\gradle.properties` 里需写 `systemProp.https.proxyHost=127.0.0.1` / `proxyPort=7897`（Clash mixed-port），否则 wrapper 校验 distributionUrl 失败。
 
-**A1 已验/待验**：`assembleDebug` 成功、APK 内 21 个 assets 与 `android/app/src/main/assets` 一一对应；Web 侧 `tsc --noEmit` 0 错误、vitest 177 全绿。真机/模拟器上的「分享 → 解析 → 表格」与 Bridge 往返留待 Android Studio 安装验收。
+**A1 已验/待验**：`assembleDebug` 成功、APK 内 21 个 assets 与 `android/app/src/main/assets` 一一对应；Web 侧 `tsc --noEmit` 0 错误、vitest 177 全绿；`node scripts/verify-webview-assets.mjs`（`pnpm verify:webview`）用本地静态服务器 + Chrome 加载改名后的产物，验证「渲染成功、无 404、无控制台错误」（截图 `e2e/artifacts/14-webview-assets.png`）。真机/模拟器上的「分享 → 解析 → 表格」与 Bridge 往返留待 Android Studio 安装验收。
+
+> 注意：`verify:webview` 只证明 **静态产物**（`web_next/` 改名与引用重写）是好的，不覆盖 WebView 的 `addJavascriptInterface`、`ACTION_SEND` 和 `CalendarContract`——那三样必须在模拟器/真机上验。
 
 | A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
 | A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
