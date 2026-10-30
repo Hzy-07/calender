@@ -16,7 +16,7 @@ import {
   formatReminder,
   minConfidence,
 } from "@/lib/time";
-import type { ParsedEvent } from "@/lib/types";
+import type { DuplicateRef, ParsedEvent } from "@/lib/types";
 
 import styles from "./CalendarTable.module.css";
 
@@ -37,6 +37,16 @@ export interface CalendarTableProps {
   exporting?: boolean;
   onCopyMarkdown: () => void;
   copied?: boolean;
+  /**
+   * 读日历后的重复映射（eventId → 已存在事件）。
+   * 有值表示日历中已存在：行内显示「已存在」，导出的 .ics 会跳过这些行。
+   */
+  duplicates?: Record<string, DuplicateRef>;
+  /**
+   * 本次解析结果内部的时间重叠（eventId → 人话描述，如「与「大学英语」重叠 30 分钟」）。
+   * 只提示、不阻止导出——冲突不等于重复，用户自己判断要不要改时间。
+   */
+  conflicts?: Record<string, string>;
 }
 
 const INFERRED_FIELDS: Array<{ key: keyof ParsedEvent["inferred"]; label: string }> = [
@@ -124,8 +134,18 @@ export default function CalendarTable({
   exporting = false,
   onCopyMarkdown,
   copied = false,
+  duplicates,
+  conflicts,
 }: CalendarTableProps): JSX.Element {
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+  const duplicateCount = useMemo(
+    () => (duplicates ? Object.keys(duplicates).length : 0),
+    [duplicates],
+  );
+  const conflictCount = useMemo(
+    () => (conflicts ? Object.keys(conflicts).length : 0),
+    [conflicts],
+  );
   const needsConfirmCount = events.filter((event) => event.needsConfirm).length;
   const allChecked =
     events.length > 0 && events.every((event) => checkedSet.has(event.id));
@@ -157,13 +177,22 @@ export default function CalendarTable({
     const checked = checkedSet.has(event.id);
     const score = minConfidence(event);
     const inferredLabels = inferredFieldLabels(event);
+    const duplicate = duplicates?.[event.id];
+    const conflict = conflicts?.[event.id];
     return (
       <tr
         key={event.id}
-        className={event.needsConfirm ? styles.rowNeedsConfirm : styles.row}
+        className={
+          duplicate
+            ? `${styles.rowDuplicate} ${event.needsConfirm ? styles.rowNeedsConfirm : ""}`.trim()
+            : event.needsConfirm
+              ? styles.rowNeedsConfirm
+              : styles.row
+        }
         tabIndex={0}
         data-testid="event-row"
         data-event-id={event.id}
+        data-duplicate={duplicate ? "1" : undefined}
         aria-label={`编辑日程：${event.title || "未命名日程"}`}
         onClick={(clickEvent) => handleRowClick(clickEvent, event)}
         onKeyDown={(keyEvent) => handleRowKeyDown(keyEvent, event)}
@@ -188,6 +217,26 @@ export default function CalendarTable({
             <span className={styles.titleText} title={event.title}>
               {event.title || "未命名日程"}
             </span>
+            {duplicate ? (
+              <span
+                className={`badge badge-warn ${styles.duplicateBadge}`}
+                data-testid="duplicate-badge"
+                title={`日历中已存在：${duplicate.title} @ ${duplicate.startAt}（相似度 ${Math.round(
+                  duplicate.score * 100,
+                )}%，规则 ${duplicate.reason}）`}
+              >
+                已存在
+              </span>
+            ) : null}
+            {conflict ? (
+              <span
+                className={`badge badge-warn ${styles.conflictBadge}`}
+                data-testid="conflict-badge"
+                title={conflict}
+              >
+                时间重叠
+              </span>
+            ) : null}
             {event.needsConfirm ? (
               <span className={`badge badge-warn ${styles.confirmBadge}`}>请确认</span>
             ) : null}
@@ -272,6 +321,24 @@ export default function CalendarTable({
           </strong>{" "}
           条需确认
         </span>
+        {duplicateCount > 0 ? (
+          <span
+            className="badge badge-warn"
+            data-testid="table-duplicate-summary"
+            title="写日历前已读取已有的日历快照；这些日程已存在，导出时会自动跳过"
+          >
+            日历中已存在 {duplicateCount} 条
+          </span>
+        ) : null}
+        {conflictCount > 0 ? (
+          <span
+            className="badge badge-warn"
+            data-testid="table-conflict-summary"
+            title="本次解析结果内部有日程时间重叠；只是提示，导出不会自动跳过"
+          >
+            时间重叠 {conflictCount} 处
+          </span>
+        ) : null}
         {checkedIds.length > 0 ? (
           <span className="badge badge-accent">已选 {checkedIds.length} 条</span>
         ) : null}

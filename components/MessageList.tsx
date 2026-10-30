@@ -5,6 +5,8 @@ import type {
   AssistantMessage,
   ChatSession,
   ClarifyOption,
+  DuplicateRef,
+  MessageSource,
   ParsedEvent,
   Settings,
   UiErrorAction,
@@ -31,6 +33,29 @@ interface MessageListProps {
   onErrorAction: (action: UiErrorAction | undefined, message: AssistantMessage, userMessageId: string | null) => void;
   onCancel: () => void;
   onOpenSettings: () => void;
+  /** 读日历后的重复映射：messageId → (eventId → 已存在事件) */
+  duplicatesByMessage?: Record<string, Record<string, DuplicateRef>>;
+  /** 内部时间重叠：messageId → (eventId → 人话描述) */
+  conflictsByMessage?: Record<string, Record<string, string>>;
+}
+
+/** 输入来源人话标签（三路线：图片 / 文字 / 剪贴板 / 通知 / 分享） */
+function sourceLabel(source: MessageSource | undefined): string | null {
+  if (!source) return null;
+  switch (source.type) {
+    case "image":
+      return "图片";
+    case "text":
+      return "文字";
+    case "clipboard":
+      return "剪贴板";
+    case "notification":
+      return source.originApp ? `通知 · ${source.originApp}` : "通知";
+    case "share":
+      return "系统分享";
+    default:
+      return null;
+  }
 }
 
 function relativeTime(timestamp: number): string {
@@ -172,6 +197,8 @@ export default function MessageList({
   onErrorAction,
   onCancel,
   onOpenSettings,
+  duplicatesByMessage,
+  conflictsByMessage,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -221,10 +248,14 @@ export default function MessageList({
     <div className={styles.list}>
       {session.messages.map((message) => {
         if (message.role === "user") {
+          const label = sourceLabel(message.source);
           return (
             <div key={message.id} className={styles.messageBlock}>
               <UserBubble text={message.text} images={message.images} />
-              <div className={styles.timeRow}>{relativeTime(message.createdAt)}</div>
+              <div className={styles.timeRow}>
+                {relativeTime(message.createdAt)}
+                {label ? <span className={styles.sourceTag}> · 来源：{label}</span> : null}
+              </div>
             </div>
           );
         }
@@ -311,6 +342,8 @@ export default function MessageList({
                     exporting={exportingId === message.id}
                     onCopyMarkdown={() => void handleCopy(message)}
                     copied={copiedId === message.id}
+                    duplicates={duplicatesByMessage?.[message.id]}
+                    conflicts={conflictsByMessage?.[message.id]}
                   />
 
                   <div className={styles.assistantMeta} data-testid="assistant-meta">

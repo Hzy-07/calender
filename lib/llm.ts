@@ -251,6 +251,12 @@ export interface ParseOnceOptions {
   answer?: string;
   clarifyCount?: number;
   signal?: AbortSignal;
+  /**
+   * 相对时间的基准时刻：默认取请求发起时刻。
+   * 通知/剪贴板可能在采集后数小时才送到解析，必须传采集时刻（MessageSource.capturedAt），
+   * 否则「下周三」会被算错一周。
+   */
+  now?: Date;
 }
 
 export interface ParseOnceResult {
@@ -263,7 +269,7 @@ export interface ParseOnceResult {
 /** 解析一次（含 JSON 不合法时修复重试 1 次）；失败抛 UiError */
 export async function parseOnce(opts: ParseOnceOptions): Promise<ParseOnceResult> {
   const started = Date.now();
-  const now = new Date();
+  const now = opts.now ?? new Date();
 
   const messageOptions: BuildMessagesOptions = {
     text: opts.text,

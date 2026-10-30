@@ -229,6 +229,69 @@ async function main() {
     );
   })();
 
+  await check("读日历查重：导入 .ics 快照后标「已存在」、默认不勾选、导出跳过", async () => {
+    const snapshotPath = path.join(ARTIFACTS, "snapshot-e2e.ics");
+    fs.writeFileSync(
+      snapshotPath,
+      [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//E2E//Snapshot//CN",
+        "BEGIN:VEVENT",
+        "UID:e2e-existing-1",
+        "DTSTAMP:20261030T000000Z",
+        "DTSTART:20261104T140000",
+        "DTEND:20261104T150000",
+        "SUMMARY:高等数学（已编辑）",
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+    );
+
+    await page.click('[data-testid="open-snapshot"]');
+    const dialog = page.locator('[data-testid="calendar-snapshot-dialog"]');
+    await dialog.waitFor({ state: "visible", timeout: 15000 });
+    await page.setInputFiles('[data-testid="calendar-snapshot-input"]', snapshotPath);
+    await page.waitForTimeout(1200);
+    await shot(page, "10-snapshot-dialog");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden", timeout: 15000 });
+
+    await page.locator('[data-testid="duplicate-badge"]').last().waitFor({ state: "visible", timeout: 20000 });
+    await page.locator('[data-testid="table-duplicate-summary"]').last().waitFor({ state: "visible", timeout: 20000 });
+    const row = page.locator('[data-testid="calendar-table"]').last().locator('[data-duplicate="1"]').first();
+    const rowText = await row.innerText();
+    assert(rowText.includes("高等数学（已编辑）"), `重复行标题异常：${rowText}`);
+    const dupChecked = await row.locator('[data-testid="event-checkbox"]').first().isChecked();
+    assert(!dupChecked, "日历中已存在的日程应默认不勾选");
+    await shot(page, "11-duplicate-badge");
+
+    const downloadPromise = page.waitForEvent("download", { timeout: 30000 });
+    await page.locator('[data-testid="calendar-table"]').last().locator('[data-testid="export-ics"]').click();
+    const download = await downloadPromise;
+    const target = path.join(ARTIFACTS, "snapshot-export.ics");
+    await download.saveAs(target);
+    const ics = fs.readFileSync(target, "utf8");
+    const eventCount = (ics.match(/BEGIN:VEVENT/g) || []).length;
+    assert(eventCount === 1, `重复项应被跳过，VEVENT 数应为 1，实际：${eventCount}`);
+    assert(!ics.includes("高等数学（已编辑）"), "导出不应包含日历中已存在的日程");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+
+    // 清理快照，避免影响后续用例
+    await page.click('[data-testid="open-snapshot"]');
+    await dialog.waitFor({ state: "visible", timeout: 15000 });
+    await page.click('[data-testid="calendar-snapshot-clear"]');
+    await page.waitForTimeout(500);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden", timeout: 15000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="duplicate-badge"]').length === 0,
+      { timeout: 15000 },
+    );
+  })();
+
   await check("追问：只写「下周三」触发 1 次 missing_time", async () => {
     await page.fill('[data-testid="composer-textarea"]', "下周三和导师开会");
     await page.click('[data-testid="composer-send"]');
@@ -541,6 +604,64 @@ async function main() {
     await mobilePage.locator('[data-testid="settings-dialog"]').waitFor({ state: "visible" });
     await mobilePage.click('[data-testid="settings-close"]');
     await mobile.close();
+  })();
+
+  await check("内部冲突：两条重叠日程标「时间重叠」但不阻止导出", async () => {
+    // 上一个用例清空过 Key，这里重新配好 mock 模型，否则会走示例模式、不触发 mock 场景
+    await page.click('[data-testid="open-settings"]');
+    await page.locator('[data-testid="settings-dialog"]').waitFor({ state: "visible" });
+    await page.fill('[data-testid="settings-base-url"]', `http://127.0.0.1:${MOCK_PORT}/v1`);
+    await page.fill('[data-testid="settings-api-key"]', "test-key");
+    await page.fill('[data-testid="settings-model"]', "mock-vision");
+    await page.click('[data-testid="settings-save"]');
+    await page.locator('[data-testid="settings-dialog"]').waitFor({ state: "hidden", timeout: 15000 });
+
+    await page.fill(
+      '[data-testid="composer-textarea"]',
+      "TRIGGER_CONFLICT 周四上午十点项目周会，十一点方案评审会",
+    );
+    await page.click('[data-testid="composer-send"]');
+    const table = page.locator('[data-testid="calendar-table"]').last();
+    await table.waitFor({ state: "visible", timeout: 40000 });
+    await page.waitForFunction(
+      () => {
+        const tables = document.querySelectorAll('[data-testid="calendar-table"]');
+        const last = tables[tables.length - 1];
+        return last && last.querySelectorAll('[data-testid="event-row"]').length === 2;
+      },
+      { timeout: 20000 },
+    );
+    await page
+      .locator('[data-testid="conflict-badge"]')
+      .last()
+      .waitFor({ state: "visible", timeout: 15000 });
+    const badgeCount = await table.locator('[data-testid="conflict-badge"]').count();
+    assert(badgeCount === 2, `两条重叠日程都应标「时间重叠」，实际：${badgeCount}`);
+    const summary = await table.locator('[data-testid="table-conflict-summary"]').innerText();
+    assert(summary.includes("时间重叠"), `汇总应提示时间重叠，实际：${summary}`);
+    const checkedCount = await table.locator('[data-testid="event-checkbox"]:checked').count();
+    assert(checkedCount === 2, `冲突不等于重复，仍应默认勾选 2 条，实际：${checkedCount}`);
+    await table.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "12-conflict-badge");
+  })();
+
+  await check("剪贴板入口：读前台剪贴板并把来源标为剪贴板", async () => {
+    await page.evaluate(() => navigator.clipboard.writeText("下周二下午三点图书馆还书"));
+    await page.click('[data-testid="composer-read-clipboard"]');
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="composer-textarea"]');
+        return el && el.value.includes("图书馆还书");
+      },
+      { timeout: 10000 },
+    );
+    await page.click('[data-testid="composer-send"]');
+    await page.locator('[data-testid="calendar-table"]').last().waitFor({ state: "visible", timeout: 40000 });
+    await page.waitForFunction(() => document.body.innerText.includes("来源：剪贴板"), {
+      timeout: 15000,
+    });
+    await shot(page, "13-clipboard-source");
   })();
 
   console.log("\n== 截图与产物 ==");

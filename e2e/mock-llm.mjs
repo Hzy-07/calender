@@ -143,6 +143,30 @@ const IMAGE1_EVENTS = {
   ],
 };
 
+const CONFLICT_EVENTS = {
+  version: "1",
+  type: "events",
+  note: "2 条日程时间重叠，请确认是否都要保留。",
+  events: [
+    event({
+      id: "e1",
+      title: "项目周会",
+      startAt: iso("2026-11-05", 10, 0),
+      endAt: iso("2026-11-05", 11, 30),
+      location: "线上",
+      sourceText: "周四 10:00-11:30 项目周会",
+    }),
+    event({
+      id: "e2",
+      title: "方案评审会",
+      startAt: iso("2026-11-05", 11, 0),
+      endAt: iso("2026-11-05", 12, 30),
+      location: "会议室 B",
+      sourceText: "周四 11:00-12:30 方案评审会",
+    }),
+  ],
+};
+
 function eventsFor(imageIndex) {
   if (imageIndex === 0) return IMAGE0_EVENTS;
   if (imageIndex === 1) return IMAGE1_EVENTS;
@@ -286,6 +310,10 @@ const server = http.createServer((req, res) => {
           type: "invalid_request_error",
         },
       });
+      return;
+    }
+    if (text.includes("TRIGGER_CONFLICT")) {
+      completion(wrap(CONFLICT_EVENTS));
       return;
     }
     if (text.includes("TRIGGER_INVALID_JSON") && attempt === 1) {

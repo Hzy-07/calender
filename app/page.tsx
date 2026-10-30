@@ -3,18 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AssistantMessage,
+  CalendarSnapshot,
   ChatSession,
   ClarifyOption,
   DebugEntry,
-  ImageAttachment,
+  DuplicateRef,
   ParsedEvent,
   Settings,
+  SourceType,
   UiErrorAction,
 } from "@/lib/types";
 import { DEFAULT_SETTINGS, isSettingsComplete } from "@/lib/types";
 import {
+  loadCalendarSnapshot,
   loadOnboarded,
   loadSettings,
+  saveCalendarSnapshot,
   saveOnboarded,
   saveSettings,
   uid,
@@ -22,14 +26,16 @@ import {
 import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
+import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
 import Sidebar from "@/components/Sidebar";
-import Composer, { type ComposerSeed } from "@/components/Composer";
+import Composer, { type ComposerSeed, type ComposerSendInput } from "@/components/Composer";
 import MessageList from "@/components/MessageList";
 import EventEditDialog from "@/components/EventEditDialog";
 import OnboardingWizard from "@/components/OnboardingWizard";
 import SettingsDialog from "@/components/SettingsDialog";
+import CalendarSnapshotDialog from "@/components/CalendarSnapshotDialog";
 import DebugPanel from "@/components/DebugPanel";
 import Toast, { type ToastItem } from "@/components/Toast";
 import ImportGuideDialog from "@/components/ImportGuideDialog";
@@ -92,6 +98,10 @@ export default function HomePage() {
     isNew: boolean;
   } | null>(null);
   const [seed, setSeed] = useState<ComposerSeed | null>(null);
+  const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
+  const [showSnapshot, setShowSnapshot] = useState(false);
+  /** 快照超过 24h 视为过期：提示重新导入，避免拿旧日历做查重 */
+  const snapshotStale = Boolean(snapshot && Date.now() - snapshot.importedAt > 24 * 60 * 60 * 1000);
   const seedNonce = useRef(0);
   const composerFocusRef = useRef<HTMLDivElement>(null);
 
@@ -118,6 +128,7 @@ export default function HomePage() {
     setSettingsLoaded(true);
     const onboarded = loadOnboarded();
     if (!onboarded) setShowOnboarding(true);
+    setSnapshot(loadCalendarSnapshot());
     setDebugEnabled(new URLSearchParams(window.location.search).get("debug") === "1");
   }, []);
 
@@ -170,8 +181,14 @@ export default function HomePage() {
 
   /* ---------- 发送 / 追问 / 重试 ---------- */
   const handleSend = useCallback(
-    (input: { text: string; images: ImageAttachment[] }) => {
-      void chat.sendMessage(input);
+    (input: ComposerSendInput) => {
+      // 三路线来源标注：粘贴 = 剪贴板，有图 = 图片，纯文字 = 文本
+      const type: SourceType = input.viaPaste
+        ? "clipboard"
+        : input.images.length > 0
+          ? "image"
+          : "text";
+      void chat.sendMessage({ text: input.text, images: input.images, source: { type } });
     },
     [chat],
   );
@@ -189,6 +206,76 @@ export default function HomePage() {
     },
     [chat],
   );
+
+  /* ---------- 读日历：解析结果与日历快照的重复映射 ---------- */
+  const duplicatesByMessage = useMemo(() => {
+    const map: Record<string, Record<string, DuplicateRef>> = {};
+    const messages = chat.activeSession?.messages ?? [];
+    if (!snapshot || snapshot.events.length === 0) return map;
+    for (const message of messages) {
+      if (message.role !== "assistant" || !message.events || message.events.length === 0) {
+        continue;
+      }
+      const matches = findDuplicates(message.events, snapshot.events);
+      if (matches.length === 0) continue;
+      const record: Record<string, DuplicateRef> = {};
+      for (const match of matches) {
+        record[match.eventId] = {
+          existingUid: match.existing.uid,
+          title: match.existing.title,
+          startAt: match.existing.startAt,
+          score: match.score,
+          reason: match.reason,
+        };
+      }
+      map[message.id] = record;
+    }
+    return map;
+  }, [chat.activeSession, snapshot]);
+
+  /* ---------- 内部冲突：本次解析结果里互相时间重叠 ---------- */
+  const conflictsByMessage = useMemo(() => {
+    const map: Record<string, Record<string, string>> = {};
+    const messages = chat.activeSession?.messages ?? [];
+    for (const message of messages) {
+      if (message.role !== "assistant" || !message.events || message.events.length < 2) {
+        continue;
+      }
+      const duplicates = duplicatesByMessage[message.id] ?? {};
+      const candidates = message.events.filter((event) => !duplicates[event.id]);
+      if (candidates.length < 2) continue;
+      const pairs = findInternalConflicts(candidates, { minOverlapMinutes: 1 });
+      if (pairs.length === 0) continue;
+      const byId = new Map(candidates.map((event) => [event.id, event]));
+      const record: Record<string, string> = {};
+      for (const pair of pairs) {
+        const a = byId.get(pair.aId);
+        const b = byId.get(pair.bId);
+        if (!a || !b) continue;
+        const labelA = a.title || "未命名日程";
+        const labelB = b.title || "未命名日程";
+        record[pair.aId] = `与「${labelB}」时间重叠 ${pair.overlapMinutes} 分钟`;
+        record[pair.bId] = `与「${labelA}」时间重叠 ${pair.overlapMinutes} 分钟`;
+      }
+      if (Object.keys(record).length > 0) map[message.id] = record;
+    }
+    return map;
+  }, [chat.activeSession, duplicatesByMessage]);
+
+  /* 发现重复后自动取消勾选：避免把已存在的日程再导出/写入一次 */
+  useEffect(() => {
+    if (!snapshot) return;
+    const messages = chat.activeSession?.messages ?? [];
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      const record = duplicatesByMessage[message.id];
+      if (!record) continue;
+      const duplicateIds = new Set(Object.keys(record));
+      const current = message.checkedIds ?? [];
+      const next = current.filter((id) => !duplicateIds.has(id));
+      if (next.length !== current.length) chat.setCheckedIds(message.id, next);
+    }
+  }, [chat, duplicatesByMessage, snapshot]);
 
   /* ---------- 复制 / 导出 ---------- */
   const handleCopy = useCallback(
@@ -211,6 +298,16 @@ export default function HomePage() {
         showToast("请先勾选至少一条日程", "error");
         return;
       }
+      // 写前查重：默认已把日历里存在的条目自动取消勾选；
+      // 用户若手动重新勾选（在另一本日历再建一份是合法场景），尊重用户选择并提示一次
+      const duplicates = duplicatesByMessage[message.id] ?? {};
+      const reChecked = checked.filter((e) => duplicates[e.id]);
+      if (reChecked.length > 0) {
+        showToast(
+          `已包含 ${reChecked.length} 条日历中已存在的日程（你手动勾选的）`,
+          "info",
+        );
+      }
       const ics = buildIcs(checked);
       const fileName = icsFileName();
       const ok = downloadIcsFile(ics, fileName);
@@ -226,8 +323,27 @@ export default function HomePage() {
       setImportFileName(fileName);
       setShowImportGuide(true);
     },
+    [duplicatesByMessage, showToast],
+  );
+
+  /* ---------- 日历快照（读日历） ---------- */
+  const handleSnapshotImport = useCallback(
+    (next: CalendarSnapshot) => {
+      setSnapshot(next);
+      saveCalendarSnapshot(next);
+      showToast(
+        `已读入 ${next.events.length} 条日历事件：之后的解析会自动标出已存在的日程`,
+        "success",
+      );
+    },
     [showToast],
   );
+
+  const handleSnapshotClear = useCallback(() => {
+    setSnapshot(null);
+    saveCalendarSnapshot(null);
+    showToast("已清除日历快照，不再做写前查重", "info");
+  }, [showToast]);
 
   /* ---------- 表格编辑 ---------- */
   const handleEditEvent = useCallback((messageId: string, event: ParsedEvent) => {
@@ -321,6 +437,22 @@ export default function HomePage() {
           <button
             type="button"
             className={`btn btn-sm ${styles.headerBtn}`}
+            data-testid="open-snapshot"
+            data-stale={snapshotStale ? "1" : undefined}
+            title={
+              snapshotStale
+                ? "快照已超过 24 小时，可能漏掉新日程；建议重新导入系统日历导出的 .ics"
+                : "导入系统日历导出的 .ics，解析时会先查重，避免重复添加"
+            }
+            onClick={() => setShowSnapshot(true)}
+          >
+            {snapshot
+              ? `日历快照 · ${snapshot.events.length}${snapshotStale ? "（已过期）" : ""}`
+              : "日历快照"}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${styles.headerBtn}`}
             data-testid="open-settings"
             onClick={() => setShowSettings(true)}
           >
@@ -389,6 +521,8 @@ export default function HomePage() {
               onErrorAction={handleErrorAction}
               onCancel={chat.cancel}
               onOpenSettings={() => setShowSettings(true)}
+              duplicatesByMessage={duplicatesByMessage}
+              conflictsByMessage={conflictsByMessage}
             />
           )}
         </div>
@@ -453,6 +587,14 @@ export default function HomePage() {
             showToast("导入说明已复制", "success");
           }
         }}
+      />
+
+      <CalendarSnapshotDialog
+        open={showSnapshot}
+        snapshot={snapshot}
+        onClose={() => setShowSnapshot(false)}
+        onImport={handleSnapshotImport}
+        onClear={handleSnapshotClear}
       />
 
       <Toast toast={toast} onClose={() => setToast(null)} />

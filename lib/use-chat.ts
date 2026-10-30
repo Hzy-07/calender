@@ -7,9 +7,11 @@ import type {
   ClarifyOption,
   ImageAttachment,
   Message,
+  MessageSource,
   ParsedEvent,
   PendingParseContext,
   Settings,
+  SourceType,
   UiError,
   UserMessage,
 } from "./types";
@@ -44,6 +46,8 @@ interface UseChatOptions {
 interface SendInput {
   text: string;
   images: ImageAttachment[];
+  /** 输入来源（三路线）：缺省按「有图=image / 无图=text」推断 */
+  source?: Partial<MessageSource>;
 }
 
 interface PipelineState {
@@ -58,6 +62,38 @@ interface PipelineState {
   clarifyCount: number;
   answer?: string;
   note?: string;
+  /** 相对时间基准：采集时刻（毫秒），缺省用消息创建时刻 */
+  capturedAt: number;
+}
+
+/** 输入来源指纹：同源去重用（不用于安全用途） */
+function sourceFingerprint(type: SourceType, text: string, images: ImageAttachment[]): string {
+  const material = [
+    type,
+    text.trim(),
+    ...images.map((image) => `${image.name}:${image.compressedBytes}`),
+  ].join("\u0001");
+  let hash = 2166136261;
+  for (let i = 0; i < material.length; i += 1) {
+    hash ^= material.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** 构造输入来源；外部只传了部分字段时补齐类型与指纹 */
+function resolveSource(
+  input: Partial<MessageSource> | undefined,
+  text: string,
+  images: ImageAttachment[],
+): MessageSource {
+  const type: SourceType = input?.type ?? (images.length > 0 ? "image" : "text");
+  return {
+    type,
+    capturedAt: input?.capturedAt ?? Date.now(),
+    originApp: input?.originApp ?? null,
+    rawHash: input?.rawHash ?? sourceFingerprint(type, text, images),
+  };
 }
 
 const MAX_EVENTS = 10;
@@ -252,6 +288,8 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
           answer: passAnswer,
           clarifyCount: state.clarifyCount,
           signal,
+          // 以采集时刻为相对时间基准（通知/剪贴板可能延迟到达）
+          now: new Date(state.capturedAt),
         });
         state.perImageMs.push(result.ms);
         totalMs += result.ms;
@@ -289,6 +327,7 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
             perImageMs: state.perImageMs,
             attempts: state.attempts,
             clarifyCount: state.clarifyCount + 1,
+            capturedAt: state.capturedAt,
           };
           patchAssistant(sessionId, assistantId, {
             pending: false,
@@ -371,17 +410,19 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
   /* ---------- 发送消息 ---------- */
 
   const sendMessage = useCallback(
-    async ({ text, images }: SendInput) => {
+    async ({ text, images, source: sourceInput }: SendInput) => {
       const trimmed = text.trim();
       if (busy) return;
       if (!trimmed && images.length === 0) return;
 
+      const source = resolveSource(sourceInput, trimmed, images);
       const userMsg: UserMessage = {
         id: uid("u"),
         role: "user",
         createdAt: Date.now(),
         text: trimmed,
         images,
+        source,
       };
 
       let sessionId = activeId;
@@ -443,6 +484,7 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
             perImageMs: [],
             attempts: 0,
             clarifyCount: 0,
+            capturedAt: source.capturedAt,
           },
           controller.signal,
         );
@@ -517,6 +559,7 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
         attempts: context.attempts,
         clarifyCount: 1,
         answer: option.value || option.label,
+        capturedAt: context.capturedAt ?? answerMsg.createdAt,
       };
 
       const controller = new AbortController();
@@ -572,6 +615,7 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
             perImageMs: [],
             attempts: 0,
             clarifyCount: 0,
+            capturedAt: userMessage.source?.capturedAt ?? userMessage.createdAt,
           },
           controller.signal,
           true,
@@ -644,6 +688,17 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
     [withMessage],
   );
 
+  /** 批量设置勾选（读日历发现重复后自动取消勾选用） */
+  const setCheckedIds = useCallback(
+    (messageId: string, ids: string[]) => {
+      withMessage(messageId, (message) => ({
+        ...message,
+        checkedIds: ids.filter((id) => (message.events ?? []).some((e) => e.id === id)),
+      }));
+    },
+    [withMessage],
+  );
+
   const deleteEvent = useCallback(
     (messageId: string, eventId: string) => {
       withMessage(messageId, (message) => ({
@@ -696,6 +751,7 @@ export function useChat({ settings, onDebug, onToast }: UseChatOptions) {
     updateEvents,
     toggleCheck,
     toggleAll,
+    setCheckedIds,
     deleteEvent,
     saveEvent,
   };

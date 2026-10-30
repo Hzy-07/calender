@@ -1,4 +1,4 @@
-import type { ChatSession, Settings } from "./types";
+import type { CalendarSnapshot, ChatSession, Settings } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
 /* ------------------------------------------------------------------ *
@@ -11,6 +11,8 @@ export const STORAGE_KEYS = {
   sessions: `${PREFIX}sessions`,
   onboarded: `${PREFIX}onboarded`,
   activeSession: `${PREFIX}active-session`,
+  /** 本机日历快照（导入的 .ics），用于「写之前先读日历」去重 */
+  calendarSnapshot: `${PREFIX}calendar-snapshot`,
 } as const;
 
 function hasWindow(): boolean {
@@ -121,6 +123,37 @@ export function loadActiveSessionId(): string | null {
 
 export function saveActiveSessionId(id: string | null): void {
   write(STORAGE_KEYS.activeSession, id);
+}
+
+/* ------------------------------------------------------------------ *
+ * 日历快照（读日历适配器的产物，仅存归一化事件，不存原 .ics 文本）
+ * ------------------------------------------------------------------ */
+
+/** 最多保留的快照事件条数，避免 localStorage 被超大日历撑爆 */
+export const MAX_SNAPSHOT_EVENTS = 500;
+
+export function loadCalendarSnapshot(): CalendarSnapshot | null {
+  const saved = read<CalendarSnapshot | null>(STORAGE_KEYS.calendarSnapshot, null);
+  if (!saved || !Array.isArray(saved.events)) return null;
+  return {
+    fileName: typeof saved.fileName === "string" ? saved.fileName : "calendar.ics",
+    importedAt: typeof saved.importedAt === "number" ? saved.importedAt : 0,
+    events: saved.events
+      .filter((e) => e && typeof e.uid === "string" && typeof e.startAt === "string")
+      .slice(0, MAX_SNAPSHOT_EVENTS),
+  };
+}
+
+export function saveCalendarSnapshot(snapshot: CalendarSnapshot | null): void {
+  if (!snapshot) {
+    if (!hasWindow()) return;
+    window.localStorage.removeItem(STORAGE_KEYS.calendarSnapshot);
+    return;
+  }
+  write(STORAGE_KEYS.calendarSnapshot, {
+    ...snapshot,
+    events: snapshot.events.slice(0, MAX_SNAPSHOT_EVENTS),
+  });
 }
 
 /** 生成短 id（浏览器 crypto，回退 Math.random） */

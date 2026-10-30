@@ -21,6 +21,70 @@ export interface Inferred {
   rrule: boolean;
 }
 
+/* ------------------------------------------------------------------ *
+ * 输入来源（三路线：用户主动给 / 系统侧采集 / 自然语言）
+ * 设计依据：docs/input-routes.md
+ * ------------------------------------------------------------------ */
+
+/** 输入路线类型 */
+export type SourceType = "image" | "text" | "clipboard" | "notification" | "share";
+
+export interface MessageSource {
+  type: SourceType;
+  /** 通知来源应用名或包名；其他来源为 null */
+  originApp?: string | null;
+  /**
+   * 采集时刻（毫秒时间戳）。相对时间（「下周三」）以此为准，
+   * 不能用「解析时刻」——通知/剪贴板可能在几小时后才被送进解析。
+   */
+  capturedAt: number;
+  /** 原文指纹（标题+正文归一化后的短哈希），用于同源去重 */
+  rawHash?: string | null;
+}
+
+/* ------------------------------------------------------------------ *
+ * 读日历：已存在事件与重复判定
+ * ------------------------------------------------------------------ */
+
+/** 已存在事件的来源适配器 */
+export type ExistingEventSource = "ics" | "calendar-contract" | "export-history";
+
+/** 从日历读回的一条事件（归一化形态，跨适配器统一） */
+export interface ExistingEvent {
+  /** 唯一标识：ICS UID / CalendarContract._ID / 导出记录 id */
+  uid: string;
+  title: string;
+  /** ISO 8601 含偏移，全天为 YYYY-MM-DD */
+  startAt: string;
+  endAt: string | null;
+  allDay: boolean;
+  /** IANA 时区；未知时按浏览器时区解释 */
+  timeZone?: string;
+  rrule?: string | null;
+  location?: string | null;
+  source: ExistingEventSource;
+}
+
+/** 重复判定的命中类型 */
+export type DuplicateReason = "title+start" | "title+time" | "recurring" | "uid";
+
+/** 一条解析结果与已有日历事件的重复关系 */
+export interface DuplicateRef {
+  existingUid: string;
+  title: string;
+  startAt: string;
+  /** 相似度 0–1（越大越确定） */
+  score: number;
+  reason: DuplicateReason;
+}
+
+/** 本机日历快照（Web demo 用导入的 .ics 充当「读日历」适配器） */
+export interface CalendarSnapshot {
+  fileName: string;
+  importedAt: number;
+  events: ExistingEvent[];
+}
+
 /** 解析出的单条日程（契约 v1） */
 export interface ParsedEvent {
   /** 本次解析内唯一，e1…eN */
@@ -49,6 +113,8 @@ export interface ParsedEvent {
   defaultChecked: boolean;
   /** 原文片段 ≤200 字 */
   sourceText: string | null;
+  /** 读日历后的重复标记：非空表示日历中已存在，默认不勾选 */
+  duplicateOf?: DuplicateRef | null;
 }
 
 export interface ClarifyOption {
@@ -145,6 +211,8 @@ export interface UserMessage {
   createdAt: number;
   text: string;
   images: ImageAttachment[];
+  /** 输入来源；旧会话可能缺失，缺省按「有图=image / 无图=text」推断 */
+  source?: MessageSource;
 }
 
 export interface ParseMeta {
@@ -236,6 +304,8 @@ export interface PendingParseContext {
   answer?: string;
   /** 该条用户消息已追问次数（最多 1 次） */
   clarifyCount: number;
+  /** 相对时间基准（采集时刻），追问后继续解析时沿用 */
+  capturedAt?: number;
 }
 
 export type Message = UserMessage | AssistantMessage;

@@ -275,3 +275,6 @@
     gap: 8px;
   }
 }
+.sourceTag {
+  opacity: 0.85;
+}
