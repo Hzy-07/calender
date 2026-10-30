@@ -17,6 +17,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -72,6 +73,12 @@ class MainActivity : Activity() {
             settings.allowContentAccess = false
             settings.javaScriptCanOpenWindowsAutomatically = true
             settings.mediaPlaybackRequiresUserGesture = false
+            // 静态产物走 https://appassets.androidplatform.net，而本地 mock 模型服务是 http://10.0.2.2:port
+            // ⇒ 默认会被当成 Mixed Content 拦掉（TypeError: Failed to fetch）。
+            // 只在 debug 包里放开，release 仍要求模型端点必须 https。
+            if (BuildConfig.DEBUG) {
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            }
         }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {

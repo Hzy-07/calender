@@ -232,6 +232,7 @@ Android Studio 打开 `android/` 目录即可（自动同步 Gradle；JDK 选 21
 1. **`const val` 不能是 Array**：`private const val CALENDAR_PERMISSIONS = arrayOf(...)` 编译报 `Const 'val' has type 'kotlin.Array<kotlin.String>'`，改 `private val`。
 2. **AGP 会静默丢弃下划线开头的目录**：`mergeDebugAssets` 后 APK 里 `assets/_next/**` 全部消失（只剩 index.html，WebView 白屏）。`build-webview.mjs` 已把 `_next/` 改名 `web_next/`、`_not-found/` 改名 `not-found-dir/`，并把文本产物里的路径引用同步替换；脚本末尾会校验「无下划线目录 / 无 `/_next/` 残留」，不通过直接失败。
 3. **Gradle JVM 不读 Windows 系统代理**：`%USERPROFILE%\.gradle\gradle.properties` 里需写 `systemProp.https.proxyHost=127.0.0.1` / `proxyPort=7897`（Clash mixed-port），否则 wrapper 校验 distributionUrl 失败。
+4. **https 静态页 + http 本地 mock = Mixed Content 被拦**：静态产物跑在 `https://appassets.androidplatform.net`，若 Base URL 填 `http://10.0.2.2:4567/v1`（模拟器打宿主），WebView 会直接拦掉请求，前端只看到 `TypeError: Failed to fetch`。debug 包已在 `MainActivity` 里开 `MIXED_CONTENT_ALWAYS_ALLOW`（release 不开，线上端点必须 https）。
 
 **A1 已验/待验**：`assembleDebug` 成功、APK 内 21 个 assets 与 `android/app/src/main/assets` 一一对应；Web 侧 `tsc --noEmit` 0 错误、vitest 177 全绿；`node scripts/verify-webview-assets.mjs`（`pnpm verify:webview`）用本地静态服务器 + Chrome 加载改名后的产物，验证「渲染成功、无 404、无控制台错误」（截图 `e2e/artifacts/14-webview-assets.png`）。真机/模拟器上的「分享 → 解析 → 表格」与 Bridge 往返留待 Android Studio 安装验收。
 
@@ -286,12 +287,22 @@ Web 侧现在能在壳里直接拿系统日历做写前查重，浏览器里行�
 
 **验证**：e2e 原生用例继续扩展——http mock 桥接应答 `clipboard.read`（读回「下周二下午三点图书馆还书」并断言输入框内容）、主动推 `notification.payload`（断言输入框被填充、发送后消息来源显示「通知 · com.tencent.mm」，截图 `e2e/artifacts/17-native-notification.png`）。`assembleDebug` 通过（含通知监听 Service），e2e 21/21、单测 184 全绿。
 
+### 7.5 真机/模拟器联调记录（2026-10-30，Android Studio MCP）
 
+**环境**：`androidstudio` MCP（`asmcp-start.ps1`，73 个 `as_*` 工具）+ `Medium_Phone_API_37.0`（API 37 / Google Play 镜像）；本机 mock 模型 `node e2e/mock-llm.mjs 4567`，壳里 Base URL 填 `http://10.0.2.2:4567/v1`。
 
-| A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
-| A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
-| A4 | 前台剪贴板按钮 + 通知监听（内测） | 微信通知「明天 10 点开会」→ 生成日程；同会议多 App 推送只产生 1 条（U1 聚合） |
-| A5 | 分层评测 | 按 `source.type` 报告：图片/文字/剪贴板/通知各 ≥30 条样本 |
+**已验（设备上真实 WebView，非浏览器模拟）**：
+
+| 项 | 结果 |
+| --- | --- |
+| 静态产物加载 | 首屏直接渲染「配置你的模型」向导，无白屏/无 404 |
+| Bridge bootstrap | 顶栏出现「系统日历 · 0」按钮，`calendar.permissions` + `calendar.query` 往返成功 |
+| 解析链路 | mock 模型返回 2 条日程，表格/勾选/工具栏正常 |
+| 写入错误分支 | 「写入系统日历」→ toast「已写入 0 条，1 条失败：没有可写的系统日历」（明确报错，不假成功） |
+
+**环境限制（不是代码问题）**：模拟器是全新 Google Play 镜像，**没登录任何账号 ⇒ 系统日历里 0 个日历**；`CalendarContract` 又不允许非 sync-adapter 写 `account_name`（`adb shell content insert` 报 `Only sync adapters may write to account_name`），因此 A2 的「读到已有日程」和 A3 的「写入并回读」在模拟器上无法造出前置数据。要验完这两条，需在模拟器里加 Google 账号，或换有日历账号的实体机。
+
+**设备联调脚本**：`scripts/android-device-smoke.mjs` —— WebView CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）+ Playwright 驱动设备内页面：注入 mock 配置 → 断言 Bridge 按钮 → 发文本断言 2 行 → 点写入（无日历时明确报错）。截图落 `e2e/artifacts/20-device-*` ~ `22-device-write-error.png`。
 
 ## 8. 风险
 
