@@ -30,7 +30,9 @@ import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
 import {
   insertCalendarNative,
   isNativeShell,
+  openNotificationSettings,
   queryCalendarNative,
+  readClipboardNative,
   requestCalendarPermissions,
   startNativeBridge,
 } from "@/lib/native-bridge";
@@ -121,6 +123,12 @@ export default function HomePage() {
   /** 快照超过 24h 视为过期：提示重新导入，避免拿旧日历做查重 */
   const snapshotStale = Boolean(snapshot && Date.now() - snapshot.importedAt > 24 * 60 * 60 * 1000);
   const seedNonce = useRef(0);
+  /** 系统分享 / 通知注入时的来源信封：下一次发送时带上，之后清空 */
+  const pendingSource = useRef<{
+    type: SourceType;
+    originApp: string | null;
+    capturedAt: number;
+  } | null>(null);
   const composerFocusRef = useRef<HTMLDivElement>(null);
 
   const showToast = useCallback(
@@ -200,13 +208,19 @@ export default function HomePage() {
   /* ---------- 发送 / 追问 / 重试 ---------- */
   const handleSend = useCallback(
     (input: ComposerSendInput) => {
-      // 三路线来源标注：粘贴 = 剪贴板，有图 = 图片，纯文字 = 文本
-      const type: SourceType = input.viaPaste
-        ? "clipboard"
-        : input.images.length > 0
-          ? "image"
-          : "text";
-      void chat.sendMessage({ text: input.text, images: input.images, source: { type } });
+      // 三路线来源标注：通知/分享注入 > 粘贴（剪贴板）> 图片 > 纯文字
+      const pending = pendingSource.current;
+      pendingSource.current = null;
+      const type: SourceType =
+        pending?.type ??
+        (input.viaPaste ? "clipboard" : input.images.length > 0 ? "image" : "text");
+      void chat.sendMessage({
+        text: input.text,
+        images: input.images,
+        source: pending
+          ? { type: pending.type, originApp: pending.originApp, capturedAt: pending.capturedAt }
+          : { type },
+      });
     },
     [chat],
   );
@@ -414,10 +428,23 @@ export default function HomePage() {
     [chat, showToast],
   );
 
-  const handleQuickExample = useCallback((text: string) => {
-    seedNonce.current += 1;
-    setSeed({ text, nonce: seedNonce.current });
-  }, []);
+  const handleQuickExample = useCallback(
+    (
+      text: string,
+      source?: { type: SourceType; originApp?: string | null; capturedAt?: number },
+    ) => {
+      if (source) {
+        pendingSource.current = {
+          type: source.type,
+          originApp: source.originApp ?? null,
+          capturedAt: source.capturedAt ?? Date.now(),
+        };
+      }
+      seedNonce.current += 1;
+      setSeed({ text, nonce: seedNonce.current });
+    },
+    [],
+  );
 
   /* 从系统日历读一次并归一化（写入后的回读核对也复用它） */
   const queryNativeEvents = useCallback(async () => {
@@ -511,7 +538,10 @@ export default function HomePage() {
     const stop = startNativeBridge((envelope) => {
       if (envelope.type === "bootstrap") {
         const payload = envelope.payload as
-          | { permissions?: { read?: boolean; write?: boolean } }
+          | {
+              permissions?: { read?: boolean; write?: boolean };
+              notification?: { enabled?: boolean };
+            }
           | undefined;
         const canRead = Boolean(payload?.permissions?.read);
         if (canRead) {
@@ -519,12 +549,43 @@ export default function HomePage() {
         } else {
           showToast("已连接 Android 壳：未授权读日历，暂按快照查重", "info");
         }
+        if (!payload?.notification?.enabled) {
+          showToast(
+            "开启「通知使用权」后，微信/短信里的日程会自动变成候选",
+            "info",
+            "去开启",
+            () => {
+              void openNotificationSettings().catch(() => {
+                showToast("打不开通知使用权设置，请到系统设置里手动开启", "error");
+              });
+            },
+          );
+        }
       } else if (envelope.type === "share.payload") {
-        const payload = envelope.payload as { text?: string } | undefined;
+        const payload = envelope.payload as
+          | { text?: string; originApp?: string | null; capturedAt?: number }
+          | undefined;
         const text = payload?.text?.trim();
         if (text) {
-          handleQuickExample(text);
+          handleQuickExample(text, {
+            type: "share",
+            originApp: payload?.originApp ?? null,
+            capturedAt: payload?.capturedAt,
+          });
           showToast("已接收系统分享内容", "success");
+        }
+      } else if (envelope.type === "notification.payload") {
+        const payload = envelope.payload as
+          | { text?: string; originApp?: string | null; capturedAt?: number }
+          | undefined;
+        const text = payload?.text?.trim();
+        if (text) {
+          handleQuickExample(text, {
+            type: "notification",
+            originApp: payload?.originApp ?? null,
+            capturedAt: payload?.capturedAt,
+          });
+          showToast("已接收通知内容，点发送即可解析", "success");
         }
       }
     });
@@ -690,6 +751,11 @@ export default function HomePage() {
             onSend={handleSend}
             onToast={(message, kind) => showToast(message, kind)}
             onDebug={debugLog}
+            onReadClipboard={
+              nativeShell
+                ? () => readClipboardNative().then((result) => result.text ?? "")
+                : undefined
+            }
           />
         </div>
       </main>

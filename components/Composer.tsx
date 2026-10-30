@@ -25,6 +25,8 @@ interface ComposerProps {
   onSend: (input: ComposerSendInput) => void;
   onToast: (message: string, kind?: "info" | "success" | "error") => void;
   onDebug?: (label: string, detail: string) => void;
+  /** Android 壳里用原生读剪贴板（WebView 的 navigator.clipboard 常不可用）；不传则用浏览器 API */
+  onReadClipboard?: () => Promise<string>;
 }
 
 export default function Composer({
@@ -34,6 +36,7 @@ export default function Composer({
   onSend,
   onToast,
   onDebug,
+  onReadClipboard,
 }: ComposerProps) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<ImageAttachment[]>([]);
@@ -100,7 +103,10 @@ export default function Composer({
   const readClipboard = async () => {
     if (disabled) return;
     try {
-      const pasted = (await navigator.clipboard.readText()).trim();
+      // Android 壳里 navigator.clipboard 常不可用，改走原生 clipboard.read
+      const pasted = (
+        onReadClipboard ? await onReadClipboard() : await navigator.clipboard.readText()
+      ).trim();
       if (!pasted) {
         onToast("剪贴板里没有文字", "info");
         return;

@@ -59,7 +59,8 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.4 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.query`/`calendar.insert`/`clipboard.read`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2 后续，通知监听留 A4
 - 读系统日历查重（A2，2026-10-30）：壳里收到 `bootstrap` 且已授权时自动 `calendar.query`（前后 30 天）→ `parseCalendarContractRows` → 与 `.ics` 快照合成「已存在」视图，顶栏「系统日历 · N」按钮可手动重读；浏览器行为不变
 - 写系统日历（A3，2026-10-30）：壳里每张日程表多一个「写入系统日历」按钮，只写勾选条目（重复项默认未勾选），写后**回读核对**（`lib/native-insert.ts`），提示区分「全部通过 / 部分失败 / 回读没找到」
-- 验证：单测 **184 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7）；E2E **21/21** 场景通过（新增读日历查重、内部冲突、剪贴板来源、Android 壳读系统日历查重 + 写后回读核对）；生产构建 `/` 路由 52 kB、**First Load JS 155 kB**，首屏约 390 ms（2026-10-26 基线）
+- 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
+- 验证：单测 **184 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7）；E2E **21/21** 场景通过（读日历查重、内部冲突、剪贴板来源、Android 壳读系统日历查重 + 写后回读核对 + 通知注入）；生产构建 `/` 路由 52 kB、**First Load JS 155 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

@@ -186,3 +186,13 @@ export function insertCalendarNative(
 export function readClipboardNative(): Promise<{ text: string }> {
   return requestNative<{ text: string }>("clipboard.read", {}, 8000);
 }
+
+/** 路线②：系统「通知使用权」是否已授予（内测版能力） */
+export function notificationStatus(): Promise<{ enabled: boolean }> {
+  return requestNative<{ enabled: boolean }>("notification.status", {}, 5000);
+}
+
+/** 打开系统的「通知使用权」设置页，让用户手动勾选本应用 */
+export function openNotificationSettings(): Promise<{ enabled: boolean }> {
+  return requestNative<{ enabled: boolean }>("notification.openSettings", {}, 8000);
+}

@@ -696,6 +696,12 @@ async function main() {
             setTimeout(() => reply("calendar.permissions", { read: true, write: true }), 10);
           } else if (envelope.type === "calendar.query") {
             setTimeout(() => reply("calendar.query", { rows }), 10);
+          } else if (envelope.type === "clipboard.read") {
+            setTimeout(() => reply("clipboard.read", { text: "下周二下午三点图书馆还书" }), 10);
+          } else if (envelope.type === "notification.status") {
+            setTimeout(() => reply("notification.status", { enabled: false }), 10);
+          } else if (envelope.type === "notification.openSettings") {
+            setTimeout(() => reply("notification.openSettings", { enabled: true }), 10);
           } else if (envelope.type === "calendar.insert") {
             const events = envelope.payload?.events ?? [];
             const inserted = events.map((item, index) => {
@@ -782,6 +788,44 @@ async function main() {
       `写入提示应说明写入 1 条，实际：${toastText}`,
     );
     await shot(page, "16-native-write-verify");
+
+    // 剪贴板：壳里走原生 clipboard.read（浏览器 API 在 WebView 里不可靠）
+    await page.click('[data-testid="composer-read-clipboard"]');
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="composer-textarea"]');
+        return el && el.value.includes("图书馆还书");
+      },
+      { timeout: 10000 },
+    );
+    await page.fill('[data-testid="composer-textarea"]', "");
+
+    // 通知监听：原生主动推 notification.payload，Web 侧注入输入框并标记来源
+    await page.evaluate(() => {
+      window.__calendarBridge?.(
+        JSON.stringify({
+          v: 1,
+          type: "notification.payload",
+          payload: {
+            text: "明天上午十点在会议室开组会",
+            originApp: "com.tencent.mm",
+            capturedAt: Date.now(),
+          },
+        }),
+      );
+    });
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="composer-textarea"]');
+        return el && el.value.includes("会议室开组会");
+      },
+      { timeout: 10000 },
+    );
+    await page.click('[data-testid="composer-send"]');
+    await page.waitForFunction(() => document.body.innerText.includes("来源：通知 · com.tencent.mm"), {
+      timeout: 20000,
+    });
+    await shot(page, "17-native-notification");
   })();
 
   console.log("\n== 截图与产物 ==");

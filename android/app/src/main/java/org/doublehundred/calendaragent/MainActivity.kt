@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -46,6 +47,8 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pageReady = false
     private var pendingShare: JSONObject? = null
+    /** 稳定引用，供 onDestroy 注销通知监听 */
+    private val notificationHandler: (JSONObject) -> Unit = { onNotificationPosted(it) }
 
     /** JSON 字符串转义后注入 JS 时更安全 */
     private fun jsString(value: String): String = JSONObject.quote(value)
@@ -108,7 +111,10 @@ class MainActivity : Activity() {
         setContentView(webView)
         webView.loadUrl(BASE_URL)
         intent?.let { captureShareIntent(it) }
+        NotificationRelay.addListener(notificationHandler)
     }
+
+    /** 通知监听（路线②，内测版）：随 Activity 生命周期注册/注销 */
 
     /** Web → Native 入口（Bridge.post 转交 UI 线程执行） */
     fun handleBridgeMessage(raw: String) {
@@ -125,6 +131,14 @@ class MainActivity : Activity() {
             "calendar.query" -> queryCalendar(requestId, payload)
             "calendar.insert" -> insertCalendar(requestId, payload)
             "clipboard.read" -> readClipboard(requestId)
+            "notification.status" -> deliver(
+                reply(
+                    "notification.status.result",
+                    requestId,
+                    JSONObject().put("enabled", notificationAccessEnabled()),
+                ),
+            )
+            "notification.openSettings" -> openNotificationSettings(requestId)
             else -> deliver(errorEnvelope(requestId, "未知消息类型：$type"))
         }
     }
@@ -164,8 +178,40 @@ class MainActivity : Activity() {
                     JSONObject()
                         .put("read", wantsCalendarRead())
                         .put("write", wantsCalendarWrite()),
-                ),
+                )
+                .put("notification", JSONObject().put("enabled", notificationAccessEnabled())),
         )
+
+    /* ---------- 通知监听（路线②，内测版） ---------- */
+
+    /** 系统设置里是否已授予本应用「通知使用权」 */
+    private fun notificationAccessEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners",
+        ).orEmpty()
+        return enabled.split(':').any { it.startsWith(packageName) }
+    }
+
+    private fun openNotificationSettings(requestId: String) {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }.onFailure {
+            deliver(errorEnvelope(requestId, "打不开通知使用权设置：" + (it.message ?: "unknown")))
+            return
+        }
+        deliver(
+            reply(
+                "notification.openSettings.result",
+                requestId,
+                JSONObject().put("enabled", notificationAccessEnabled()),
+            ),
+        )
+    }
+
+    private fun onNotificationPosted(payload: JSONObject) {
+        deliver(JSONObject().put("v", 1).put("type", "notification.payload").put("payload", payload))
+    }
 
     /* ---------- 日历 ---------- */
 
@@ -307,6 +353,7 @@ class MainActivity : Activity() {
     /* ---------- 生命周期 ---------- */
 
     override fun onDestroy() {
+        NotificationRelay.removeListener(notificationHandler)
         runCatching { webView.destroy() }
         super.onDestroy()
     }

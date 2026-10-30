@@ -271,6 +271,22 @@ Web 侧现在能在壳里直接拿系统日历做写前查重，浏览器里行�
 
 **验证**：`tests/native-insert.test.ts` 7 个用例（字段白名单、空标题回退、全天事件、批量顺序、核对命中/退化命中/missing）；e2e 在原生用例里扩展「点『写入系统日历』→ 提示『已写入系统日历 1 条（回读核对通过）』→ 顶栏变『系统日历 · 2』」（截图 `e2e/artifacts/16-native-write-verify.png`）。单测 184 全绿、e2e 21/21。
 
+### 7.4 A4 实现记录：前台剪贴板 + 通知监听（内测版，2026-10-30）
+
+| 文件 | 改动 |
+| --- | --- |
+| `.../NotificationRelay.kt`（新） | `NotificationListenerService`：过滤本应用通知 / 常驻 / 前台服务 / 无文字通知，把「标题：正文」+ 包名 + `postTime` 转成 `notification.payload`；用 `CopyOnWriteArrayList` 维护监听者，Activity `onDestroy` 注销 |
+| `AndroidManifest.xml` | 注册 `NotificationRelay`，`android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"`（用户手动授予「通知使用权」后系统才绑定） |
+| `.../MainActivity.kt` | Bridge 新增 `notification.status`（读 `Settings.Secure.enabled_notification_listeners` 判断是否已授权）、`notification.openSettings`（跳系统设置）；`bootstrap` 带上 `notification.enabled`；`readClipboard` 走 `ClipboardManager.primaryClip`（已有） |
+| `lib/native-bridge.ts` | 新增 `notificationStatus()` / `openNotificationSettings()` |
+| `components/Composer.tsx` | 「读剪贴板」按钮支持 `onReadClipboard` 注入：壳里走原生 `clipboard.read`，浏览器仍用 `navigator.clipboard` |
+| `app/page.tsx` | 处理 `notification.payload`：注入输入框并把来源标为「通知 · 包名」；`share.payload` 来源标为「系统分享」；`pendingSource` 保证注入内容的 `source` 在发送时随行带上；`bootstrap` 里通知未授权时弹带「去开启」动作的 toast |
+
+合规边界（与 [input-routes.md](./input-routes.md) §6 一致）：通知监听**只做内测/侧载版**，国内商店版默认不带这个入口；通知内容不做本地留存，进 Web 层后与手输文本同等对待（解析时只看 `capturedAt` 与文本）。
+
+**验证**：e2e 原生用例继续扩展——http mock 桥接应答 `clipboard.read`（读回「下周二下午三点图书馆还书」并断言输入框内容）、主动推 `notification.payload`（断言输入框被填充、发送后消息来源显示「通知 · com.tencent.mm」，截图 `e2e/artifacts/17-native-notification.png`）。`assembleDebug` 通过（含通知监听 Service），e2e 21/21、单测 184 全绿。
+
+
 
 | A2 | `calendar.query` + `parseCalendarContractRows` + 查重 UI | 先在系统日历建「高等数学 11/4 14:00」→ 解析同一条 → 标「已存在」且默认不勾选 |
 | A3 | `calendar.insert` + 回读核对 | 勾选 2 条写入系统日历可见；提醒生效；重复项未写入 |
