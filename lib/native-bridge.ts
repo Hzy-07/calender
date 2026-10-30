@@ -197,6 +197,28 @@ export function ensureWritableCalendarNative(): Promise<NativeCalendarInfo> {
   return requestNative<NativeCalendarInfo>("calendar.ensure", {}, 15000);
 }
 
+/** 壳里可选的可写日历（设置页「写入哪个日历」用） */
+export interface NativeCalendarEntry {
+  id: number;
+  displayName: string;
+  accountName: string;
+  accountType: string;
+  accessLevel: number;
+  isPrimary: boolean;
+  /** true = ACCOUNT_TYPE_LOCAL，不需要账号/云同步的本地日历 */
+  isLocal: boolean;
+}
+
+/** 列出壳里可写日历；浏览器/无权限时返回空数组 */
+export async function listNativeCalendars(): Promise<NativeCalendarEntry[]> {
+  const result = await requestNative<{ calendars?: NativeCalendarEntry[] }>(
+    "calendar.list",
+    {},
+    8000,
+  );
+  return Array.isArray(result?.calendars) ? result.calendars : [];
+}
+
 export function readClipboardNative(): Promise<{ text: string }> {
   return requestNative<{ text: string }>("clipboard.read", {}, 8000);
 }

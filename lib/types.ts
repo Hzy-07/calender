@@ -171,6 +171,8 @@ export interface Settings {
   apiKey: string;
   model: string;
   imageLongEdge: ImageLongEdge;
+  /** Android 壳内写入目标日历 id；null / 缺省 = 自动（有可写日历用主日历，没有则建本地日历） */
+  nativeCalendarId?: number | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -179,6 +181,7 @@ export const DEFAULT_SETTINGS: Settings = {
   /** 不预制模型名：由 GET {baseUrl}/models 拉取后选择，也允许手动填写 */
   model: "",
   imageLongEdge: 768,
+  nativeCalendarId: null,
 };
 
 export function isSettingsComplete(s: Settings): boolean {

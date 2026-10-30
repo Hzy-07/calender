@@ -8,6 +8,18 @@
   max-height: calc(100dvh - 40px);
 }
 
+/* 「写入日历」：下拉框 + 刷新按钮 */
+.calendarRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendarRow > select {
+  flex: 1;
+  min-width: 0;
+}
+
 .header {
   display: flex;
   align-items: center;

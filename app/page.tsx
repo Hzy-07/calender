@@ -31,6 +31,7 @@ import {
   ensureWritableCalendarNative,
   insertCalendarNative,
   isNativeShell,
+  listNativeCalendars,
   openNotificationSettings,
   queryCalendarNative,
   readClipboardNative,
@@ -47,7 +48,7 @@ import Composer, { type ComposerSeed, type ComposerSendInput } from "@/component
 import MessageList from "@/components/MessageList";
 import EventEditDialog from "@/components/EventEditDialog";
 import OnboardingWizard from "@/components/OnboardingWizard";
-import SettingsDialog from "@/components/SettingsDialog";
+import SettingsDialog, { type SettingsCalendarOption } from "@/components/SettingsDialog";
 import CalendarSnapshotDialog from "@/components/CalendarSnapshotDialog";
 import DebugPanel from "@/components/DebugPanel";
 import Toast, { type ToastItem } from "@/components/Toast";
@@ -121,6 +122,9 @@ export default function HomePage() {
   const [nativeBusy, setNativeBusy] = useState(false);
   const [writingMessageId, setWritingMessageId] = useState<string | null>(null);
   const [nativeShell, setNativeShell] = useState(false);
+  /** 壳内可选日历（设置页「写入哪个日历」）；null = 还没读 */
+  const [calendarOptions, setCalendarOptions] = useState<SettingsCalendarOption[] | null>(null);
+  const [calendarsLoading, setCalendarsLoading] = useState(false);
   /** 快照超过 24h 视为过期：提示重新导入，避免拿旧日历做查重 */
   const snapshotStale = Boolean(snapshot && Date.now() - snapshot.importedAt > 24 * 60 * 60 * 1000);
   const seedNonce = useRef(0);
@@ -500,6 +504,34 @@ export default function HomePage() {
     }
   }, [queryNativeEvents, showToast]);
 
+  /* ---------- Android 壳：设置页「写入哪个日历」的候选列表 ---------- */
+  const loadNativeCalendars = useCallback(async () => {
+    if (!isNativeShell()) return;
+    setCalendarsLoading(true);
+    try {
+      // 先确保有可写日历（没有会建本地日历），否则列表可能是空的
+      await ensureWritableCalendarNative().catch(() => null);
+      const list = await listNativeCalendars();
+      setCalendarOptions(
+        list.map((calendar) => ({
+          id: calendar.id,
+          label: `${calendar.displayName}${calendar.isPrimary ? "（主日历）" : ""} · ${
+            calendar.accountName || calendar.accountType || "本地"
+          }`,
+          isLocal: calendar.isLocal,
+        })),
+      );
+    } catch {
+      setCalendarOptions([]);
+    } finally {
+      setCalendarsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showSettings && nativeShell) void loadNativeCalendars();
+  }, [showSettings, nativeShell, loadNativeCalendars]);
+
   /* ---------- Android 壳：写系统日历（写后回读核对） ---------- */
   const handleWriteNative = useCallback(
     async (message: AssistantMessage) => {
@@ -511,14 +543,20 @@ export default function HomePage() {
       }
       setWritingMessageId(message.id);
       try {
-        // 写入前再确保一次：没有可写日历就建本地日历（幂等，已有则直接返回）
-        try {
-          const ensured = await ensureWritableCalendarNative();
-          if (ensured.created) showToast("已创建本地日历「日程 Agent」（无需账号）", "info");
-        } catch {
-          // 失败时交给下面的 insert 报具体错误
+        // 目标日历：设置里指定了就用指定日历；「自动」则先确保有可写日历（没有就建本地日历）
+        const targetCalendarId = settings.nativeCalendarId ?? null;
+        if (targetCalendarId === null) {
+          try {
+            const ensured = await ensureWritableCalendarNative();
+            if (ensured.created) showToast("已创建本地日历「日程 Agent」（无需账号）", "info");
+          } catch {
+            // 失败时交给下面的 insert 报具体错误
+          }
         }
-        const result = await insertCalendarNative(toNativeInsertEvents(events));
+        const result = await insertCalendarNative(
+          toNativeInsertEvents(events),
+          targetCalendarId ?? undefined,
+        );
         let refreshed: ExistingEvent[] = nativeCalendar?.events ?? [];
         let verify: { verified: number; missing: string[] } = {
           verified: 0,
@@ -554,7 +592,7 @@ export default function HomePage() {
         setWritingMessageId(null);
       }
     },
-    [nativeCalendar, queryNativeEvents, showToast],
+    [nativeCalendar, queryNativeEvents, settings.nativeCalendarId, showToast],
   );
 
   /* ---------- Android 壳（WebView Bridge）：bootstrap / 系统分享注入 ---------- */
@@ -804,6 +842,9 @@ export default function HomePage() {
           onSave={handleSettingsSave}
           onClearKey={handleClearKey}
           onTest={handleTest}
+          calendarOptions={nativeShell ? (calendarOptions ?? []) : undefined}
+          calendarsLoading={calendarsLoading}
+          onReloadCalendars={nativeShell ? () => void loadNativeCalendars() : undefined}
         />
       )}
 

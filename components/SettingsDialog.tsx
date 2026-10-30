@@ -10,6 +10,13 @@ import type { ImageLongEdge, Settings } from "@/lib/types";
 import ModelField from "./ModelField";
 import styles from "./SettingsDialog.module.css";
 
+export interface SettingsCalendarOption {
+  id: number;
+  label: string;
+  /** 本地日历（不需要账号）会带这个标记 */
+  isLocal?: boolean;
+}
+
 export interface SettingsDialogProps {
   open: boolean;
   settings: Settings;
@@ -17,6 +24,10 @@ export interface SettingsDialogProps {
   onSave: (settings: Settings) => void;
   onClearKey: () => void;
   onTest: (settings: Settings) => Promise<{ ok: boolean; message: string }>;
+  /** 壳内可写日历；缺省 = 浏览器环境，不显示「写入日历」区块 */
+  calendarOptions?: SettingsCalendarOption[];
+  calendarsLoading?: boolean;
+  onReloadCalendars?: () => void;
 }
 
 interface FormErrors {
@@ -109,12 +120,16 @@ export default function SettingsDialog({
   onSave,
   onClearKey,
   onTest,
+  calendarOptions,
+  calendarsLoading = false,
+  onReloadCalendars,
 }: SettingsDialogProps): JSX.Element | null {
   const uid = useId();
   const baseUrlId = `${uid}-base-url`;
   const apiKeyId = `${uid}-api-key`;
   const modelId = `${uid}-model`;
   const longEdgeId = `${uid}-long-edge`;
+  const calendarId = `${uid}-calendar`;
   const baseUrlErrId = `${uid}-base-url-error`;
   const apiKeyErrId = `${uid}-api-key-error`;
   const modelErrId = `${uid}-model-error`;
@@ -123,6 +138,8 @@ export default function SettingsDialog({
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [model, setModel] = useState(settings.model);
   const [imageLongEdge, setImageLongEdge] = useState<ImageLongEdge>(settings.imageLongEdge);
+  /** 0 = 自动；>0 = 指定日历 id */
+  const [targetCalendarId, setTargetCalendarId] = useState<number>(settings.nativeCalendarId ?? 0);
   const [showKey, setShowKey] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [testing, setTesting] = useState(false);
@@ -143,6 +160,7 @@ export default function SettingsDialog({
     setApiKey(settings.apiKey);
     setModel(settings.model);
     setImageLongEdge(settings.imageLongEdge);
+    setTargetCalendarId(settings.nativeCalendarId ?? 0);
     setShowKey(false);
     setErrors({});
     setTesting(false);
@@ -183,6 +201,7 @@ export default function SettingsDialog({
       apiKey: apiKey.trim(),
       model: model.trim(),
       imageLongEdge,
+      nativeCalendarId: targetCalendarId > 0 ? targetCalendarId : null,
     };
   }
 
@@ -443,6 +462,50 @@ export default function SettingsDialog({
               </p>
             </div>
           </section>
+
+          {calendarOptions ? (
+            <section className={styles.section} aria-labelledby={`${uid}-section-calendar`}>
+              <h3 id={`${uid}-section-calendar`} className={styles.sectionTitle}>
+                写入日历
+              </h3>
+              <div className="field">
+                <label htmlFor={calendarId}>目标日历</label>
+                <div className={styles.calendarRow}>
+                  <select
+                    id={calendarId}
+                    className="select"
+                    data-testid="settings-calendar"
+                    value={String(targetCalendarId)}
+                    disabled={calendarsLoading}
+                    onChange={(event) => setTargetCalendarId(Number(event.target.value) || 0)}
+                  >
+                    <option value="0">自动（有可写日历就用主日历，没有则新建本地日历）</option>
+                    {calendarOptions.map((option) => (
+                      <option key={option.id} value={String(option.id)}>
+                        {option.label}
+                        {option.isLocal ? "（本地）" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {onReloadCalendars ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      data-testid="settings-calendar-reload"
+                      onClick={onReloadCalendars}
+                      disabled={calendarsLoading}
+                    >
+                      {calendarsLoading ? "读取中…" : "刷新"}
+                    </button>
+                  ) : null}
+                </div>
+                <p className="hint">
+                  「写入系统日历」会写到这里选的日历；选自动时，有可写日历就写主日历，一个都没有就自动新建
+                  「日程 Agent」本地日历（不需要任何账号，也不依赖 Google 服务）。
+                </p>
+              </div>
+            </section>
+          ) : null}
 
           <section className={styles.section} aria-labelledby={`${uid}-section-privacy`}>
             <h3 id={`${uid}-section-privacy`} className={styles.sectionTitle}>

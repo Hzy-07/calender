@@ -51,6 +51,10 @@ export function loadSettings(): Settings {
       longEdge === 512 || longEdge === 768 || longEdge === 1024 || longEdge === 0
         ? longEdge
         : DEFAULT_SETTINGS.imageLongEdge,
+    nativeCalendarId:
+      typeof saved.nativeCalendarId === "number" && saved.nativeCalendarId > 0
+        ? saved.nativeCalendarId
+        : null,
   };
 }
 

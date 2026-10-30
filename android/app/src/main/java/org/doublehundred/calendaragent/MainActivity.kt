@@ -23,6 +23,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -138,6 +139,7 @@ class MainActivity : Activity() {
             "calendar.query" -> queryCalendar(requestId, payload)
             "calendar.insert" -> insertCalendar(requestId, payload)
             "calendar.ensure" -> ensureCalendar(requestId)
+            "calendar.list" -> listCalendars(requestId)
             "clipboard.read" -> readClipboard(requestId)
             "notification.status" -> deliver(
                 reply(
@@ -281,6 +283,26 @@ class MainActivity : Activity() {
                     onFailure = {
                         deliver(errorEnvelope(requestId, "读取日历失败：" + (it.message ?: "unknown")))
                     },
+                )
+            }
+        }.start()
+    }
+
+    /** 列出可写日历，供设置页「写入哪个日历」选择 */
+    private fun listCalendars(requestId: String) {
+        if (!wantsCalendarWrite()) {
+            deliver(reply("calendar.list.result", requestId, JSONObject().put("calendars", JSONArray())))
+            return
+        }
+        Thread {
+            val calendars = runCatching { CalendarStore.listCalendars(this) }.getOrElse { JSONArray() }
+            mainHandler.post {
+                deliver(
+                    reply(
+                        "calendar.list.result",
+                        requestId,
+                        JSONObject().put("calendars", calendars),
+                    ),
                 )
             }
         }.start()

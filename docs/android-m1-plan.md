@@ -89,6 +89,7 @@ gradle/wrapper/gradle-wrapper.properties  # 钉死的版本与下载地址，如
 | `calendar.insert` | `{ events: ParsedEvent[], calendarId?: string }` | `calendar.insert.result { inserted: string[], failed: {title, error}[] }` | 只写用户勾选且未判重的条目；逐条写，部分失败不回滚 |
 | `calendar.permissions` | `{}` | `calendar.permissions.result { read: boolean, write: boolean }` | 首次进入时调用，决定是否显示「读日历」能力的降级文案 |
 | `calendar.ensure` | `{}` | `calendar.ensure.result { calendarId: number, created: boolean }` | 保证存在可写日历：有就复用，没有就建 `ACCOUNT_TYPE_LOCAL` 本地日历（不需要账号/GMS，见 §7.6）；读日历与写日历前各调一次（幂等） |
+| `calendar.list` | `{}` | `calendar.list.result { calendars: [{id, displayName, accountName, accountType, accessLevel, isPrimary, isLocal}] }` | 列出可写日历，供设置页「写入哪个日历」下拉（见 §7.7）；无权限时返回空数组 |
 | `clipboard.read` | `{}` | `clipboard.read.result { text: string }` | Android 12+ 会弹系统「已粘贴」提示；仅前台调用一次，不轮询 |
 
 ### 4.2 Native → Web
@@ -340,9 +341,44 @@ content query events    → calendar_id=1, 高等数学（第 3–10 周） dtst
 
 **结论**：M1 在「无 Google 账号、无 GMS 依赖」的纯本地设备上完成 A2/A3 闭环；本地日历对用户可见（系统日历 App 里显示「日程 Agent」），可自行删除，删掉后下次写入会重建。
 
+### 7.7 设置项：写入哪个日历（2026-10-30）
+
+**背景**：自动建本地日历解决了「没有日历」，但用户可能希望日程进自己常用的日历（比如手机厂商账号同步的日历），而不是进 App 私有日历。
+
+**实现**：
+
+| 层 | 改动 |
+| --- | --- |
+| 原生 | `CalendarStore.listCalendars(context)`：查 `Calendars`（`VISIBLE=1` 且 `CALENDAR_ACCESS_LEVEL>=CONTRIBUTOR`，按 `IS_PRIMARY DESC, _ID ASC`），返回 `{id, displayName, accountName, accountType, accessLevel, isPrimary, isLocal}`；`isLocal` 由 `ACCOUNT_TYPE_LOCAL` 判定 |
+| 桥 | 新增 `calendar.list`（返回 `{calendars:[...]}`）；`lib/native-bridge.ts` 的 `listNativeCalendars()` |
+| 设置 | `Settings.nativeCalendarId?: number \| null`（null = 自动），持久化在 `calendar-agent:settings`；`SettingsDialog` 新增「写入日历 → 目标日历」下拉（`data-testid="settings-calendar"`，选项含「自动」+ 各可写日历）+「刷新」按钮（`settings-calendar-reload`）；**只有壳内才显示该区块**（浏览器不传 `calendarOptions`） |
+| 写入 | `handleWriteNative()`：`nativeCalendarId` 有值就直接 `calendar.insert(events, calendarId)`，不再 ensure；为「自动」时才 ensure（没有可写日历就建本地日历） |
+
+**设备验证**（emulator-5556，先造两个日历：`日程 Agent`(id=1) + 测试日历(id=2)）：
+
+```
+下拉选项 = 自动 / 日程 Agent（主日历）· CalendarAgent（本地） / 测试日历（主日历）· TestSync（本地）
+选 id=2 保存 → localStorage.nativeCalendarId=2 → 写入 2 条 → toast「已写入系统日历 2 条（回读核对通过）」
+content query events → 新增行 calendar_id=2（选 id=1 时则写进 calendar_id=1）
+```
+
+脚本：`scripts/android-device-settings-calendar.mjs`（`TARGET_CALENDAR_ID=2` 指定目标；截图 `e2e/artifacts/25-device-settings-calendar.png`、`26-device-write-target-calendar.png`）。
+
+### 7.8 布局修复：输入框固定在底部（2026-10-30）
+
+**现象**：手机上整页可以上下滚，输入框跟着内容一起滚走，不在底部固定。
+
+**根因**：`CalendarTable` 里给无障碍用的 `<caption class="sr-only">` 是 `position: absolute`，而祖先链上没有定位元素 ⇒ 包含块退化成**初始包含块**，这些 caption 以「静态位置」参与文档滚动尺寸计算，把 `documentElement.scrollHeight` 撑到 3172px（视口 914px），于是整页可滚。
+
+**修复**：
+1. `app/page.module.css` 的 `.scrollArea` 加 `position: relative`（caption 的包含块变成这个滚动容器，溢出被 `overflow-y:auto` 吃掉）+ `overscroll-behavior: contain`（触底不带动整页橡皮筋）。
+2. `app/layout.tsx` 的 `viewport` 加 `interactiveWidget: "resizes-content"`：软键盘弹出时缩小布局视口，避免输入框被键盘顶出可视区。
+
+**验证**（设备 CDP 量）：修复前 `doc.scrollH=3172 / scrollY=276`；修复后 **`scrollH=914 = clientH`、`scrollY=0`**，`composerArea` 固定在 820–914（视口底部），`document.elementFromPoint` 命中发送按钮本身。
+
+**调试脚本**：`scripts/android-layout-check.mjs`（视口/文档/各层矩形）、`scripts/android-layout-hit.mjs`（命中测试 + `elementsFromPoint`）、`scripts/android-layout-overflow.mjs`（找出撑高文档的元素）、`scripts/android-keyboard-diag.mjs`（填充前后视口与 `visualViewport` 变化）、`scripts/android-page-state.mjs`（toast/表格数量/末尾文本快照）。**坑**：软键盘弹出后 `visualViewport` 会偏移，Playwright 的坐标点击会打偏 —— 设备脚本里要么按 Enter 发送、要么先 `blur()` 再点。
 
 ## 8. 风险
-
 | 风险 | 影响 | 应对 |
 | --- | --- | --- |
 | WebView 版本碎片 | `navigator.clipboard`、`Intl` 时区行为差异 | 关键能力做特性检测 + 降级按钮；低版本 WebView 提示升级 |

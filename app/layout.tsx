@@ -12,6 +12,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: "#3b6ef5",
+  // 软键盘弹出时缩小布局视口（默认只缩可视视口），否则输入框会被键盘顶出屏幕
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

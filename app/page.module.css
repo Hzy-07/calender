@@ -64,6 +64,11 @@
   overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: smooth;
+  /* 让表格里的 .sr-only 绝对定位元素以本容器为包含块：
+     否则它们会以初始包含块定位，把文档撑高，输入框跟着整页滚走 */
+  position: relative;
+  /* 触底不要带动整页橡皮筋，输入框就不会被拖着走 */
+  overscroll-behavior: contain;
 }
 
 .composerArea {

@@ -63,5 +63,7 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - 验证：单测 **184 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7）；E2E **21/21** 场景通过（读日历查重、内部冲突、剪贴板来源、Android 壳读系统日历查重 + 写后回读核对 + 通知注入）；生产构建 `/` 路由 52 kB、**First Load JS 155 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 无账号设备可写（A5，2026-10-30）：设备上没有可写日历时自动创建 `ACCOUNT_TYPE_LOCAL` 本地日历「日程 Agent」（桥接口 `calendar.ensure`，见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.6），**不需要 Google 账号、不需要 GMS、不联网**；已在未登录任何账号的 API 37 模拟器上跑通「写 2 条 → 回读核对通过 → 重复添加判「已存在」且默认不勾选」
+- 可选写入目标日历（A6，2026-10-30）：设置新增「写入日历 → 目标日历」下拉（`calendar.list` 桥），可选「自动」或任意可写日历并记住选择；选具体日历后写入不再走自动建日历逻辑（见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.7）
+- 布局修复（2026-10-30）：`.sr-only` 的表格 caption 用绝对定位把文档撑高、导致整页可滚/输入框跟着滚走 → `.scrollArea` 加 `position: relative` 后文档高度等于视口，输入框稳定固定在底部；同时给 viewport 加 `interactiveWidget: "resizes-content"`，软键盘弹出不再顶掉输入框（见 §7.8）
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

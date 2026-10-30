@@ -114,6 +114,59 @@ object CalendarStore {
         return fallback
     }
 
+    /**
+     * 列出可写日历（供设置页选择「写入哪个日历」）。
+     *
+     * 只返回可见且 access≥CONTRIBUTOR 的日历；`isPrimary` 供 UI 排序/标注，
+     * `accountType` 为 `LOCAL` 时说明是本应用建的本地日历（或用户自建的无账号日历）。
+     */
+    fun listCalendars(context: Context): JSONArray {
+        val rows = JSONArray()
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.VISIBLE,
+        )
+        val selection = "${CalendarContract.Calendars.VISIBLE}=1 AND " +
+            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL}>=" +
+            CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            selection,
+            null,
+            "${CalendarContract.Calendars.IS_PRIMARY} DESC, ${CalendarContract.Calendars._ID} ASC",
+        )?.use { cursor ->
+            val idxId = cursor.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+            val idxName = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
+            val idxAccount = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.ACCOUNT_NAME)
+            val idxType = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.ACCOUNT_TYPE)
+            val idxAccess = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+            val idxPrimary = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.IS_PRIMARY)
+            while (cursor.moveToNext()) {
+                rows.put(
+                    JSONObject()
+                        .put("id", cursor.getLong(idxId))
+                        .put("displayName", cursor.getString(idxName) ?: "未命名日历")
+                        .put("accountName", cursor.getString(idxAccount) ?: "")
+                        .put("accountType", cursor.getString(idxType) ?: "")
+                        .put("accessLevel", cursor.getInt(idxAccess))
+                        .put("isPrimary", cursor.getInt(idxPrimary) == 1)
+                        // LOCAL 账号类型 = 不需要任何账号/同步的本地日历
+                        .put(
+                            "isLocal",
+                            (cursor.getString(idxType) ?: "") == CalendarContract.ACCOUNT_TYPE_LOCAL,
+                        ),
+                )
+            }
+        }
+        return rows
+    }
+
     /** 本地日历（本应用私有）的固定标识，用于「不依赖任何账号」地落日程 */
     private const val LOCAL_ACCOUNT_NAME = "CalendarAgent"
     private const val LOCAL_CALENDAR_NAME = "calendar-agent-local"
