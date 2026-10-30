@@ -183,6 +183,20 @@ export function insertCalendarNative(
   return requestNative<NativeInsertResult>("calendar.insert", { events, calendarId }, 30000);
 }
 
+export interface NativeCalendarInfo {
+  calendarId: number;
+  /** true = 本次新建了本地日历（ACCOUNT_TYPE_LOCAL，不依赖任何账号） */
+  created: boolean;
+}
+
+/**
+ * 确保壳里有一个可写日历：没有就建「日程 Agent」本地日历。
+ * 这样新装设备（无 Google 账号 / 无云同步）也能直接把日程写进系统日历。
+ */
+export function ensureWritableCalendarNative(): Promise<NativeCalendarInfo> {
+  return requestNative<NativeCalendarInfo>("calendar.ensure", {}, 15000);
+}
+
 export function readClipboardNative(): Promise<{ text: string }> {
   return requestNative<{ text: string }>("clipboard.read", {}, 8000);
 }

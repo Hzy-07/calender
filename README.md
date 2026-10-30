@@ -45,7 +45,7 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 
 - `android/`：WebView 壳（`MainActivity.kt` + `CalendarStore.kt`），解析与查重仍走 Web 层，原生只做权限、`CalendarContract` 读写和「系统分享 → 文本注入」
 - 实现细节、构建命令与三个必知坑（`const val` 不能是 Array、AGP 丢弃下划线开头目录、Gradle 不读系统代理）见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.1
-- 当前 `assembleDebug` 通过、APK ≈2.3 MB 且 21 个 Web assets 全部打进包；安装验收在 Android Studio（模拟器）进行，通过后再接实体机
+- 当前 `assembleDebug` 通过、APK ≈2.4 MB 且 21 个 Web assets 全部打进包；设备联调用 `scripts/android-device-smoke.mjs`（WebView CDP + Playwright），桥排查用 `scripts/android-diag-bridge.mjs snapshot`
 
 首次打开会走「配置 Key」向导：填 OpenAI 兼容的 Base URL / API Key / 模型名即可；不配置也能用内置示例表格走通界面。
 
@@ -54,13 +54,14 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - 阶段：**M0 Web demo 已实现并通过验证**（2026-10-26）；**2026-10-30 增补三路线输入信封与「读日历先于写」去重**
 - 代码：`app/` + `components/` + `lib/` + `tests/` + `e2e/`；纯前端 BYO Key，无服务端/账号/额度，无第三方 UI 库
 - 输入来源（`MessageSource`）：图片 / 文字 / 剪贴板（粘贴即标记）/ 通知（Android 内测）/ 系统分享；相对时间以**采集时刻**为锚点，通知延迟到达也不会算错周
-- 读日历去重：顶栏「日历快照」可导入系统日历导出的 `.ics`（`lib/ics-import.ts` 本地解析，不上传）；`lib/dedupe.ts` 按标题相似度 + 开始时间容差 + RRULE 发生匹配判定「已存在」，命中项标徽标并自动取消勾选（导出默认跳过，手动重新勾选可覆盖）；快照超过 24h 顶栏提示「已过期」；同一批解析结果内部时间重叠再标「时间重叠」（只提示不拦截）；Android 侧 `CalendarContract` 行数据用 `lib/calendar-contract.ts` 归一化成同一 `ExistingEvent` 形态（已实现+单测，等壳接入）
+- 读日历去重：顶栏「日历快照」可导入系统日历导出的 `.ics`（`lib/ics-import.ts` 本地解析，不上传）；`lib/dedupe.ts` 按标题相似度 + 开始时间容差 + RRULE 发生匹配判定「已存在」，命中项标徽标并自动取消勾选（导出默认跳过，手动重新勾选可覆盖）；快照超过 24h 顶栏提示「已过期」；同一批解析结果内部时间重叠再标「时间重叠」（只提示不拦截）；Android 侧 `CalendarContract` 行数据用 `lib/calendar-contract.ts` 归一化成同一 `ExistingEvent` 形态（已接入壳，A2）
 - 剪贴板入口：输入框左侧「读剪贴板」按钮（`navigator.clipboard.readText`，需浏览器授权），读入文字后来源标为「剪贴板」——Web 端对路线②的最小演示
-- Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.4 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.query`/`calendar.insert`/`clipboard.read`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2 后续，通知监听留 A4
+- Android 壳（A1，2026-10-30）：`android/` 已可 `assembleDebug` 出包（≈2.4 MB），`WebViewAssetLoader` 加载静态产物、`CalendarBridge` JS 接口（`ping`/`calendar.permissions`/`calendar.ensure`/`calendar.query`/`calendar.insert`/`clipboard.read`/`notification.status`/`notification.openSettings`）、`ACTION_SEND` 文本注入 + bootstrap 下发；图片分享留 A2 后续，通知监听留 A4
 - 读系统日历查重（A2，2026-10-30）：壳里收到 `bootstrap` 且已授权时自动 `calendar.query`（前后 30 天）→ `parseCalendarContractRows` → 与 `.ics` 快照合成「已存在」视图，顶栏「系统日历 · N」按钮可手动重读；浏览器行为不变
 - 写系统日历（A3，2026-10-30）：壳里每张日程表多一个「写入系统日历」按钮，只写勾选条目（重复项默认未勾选），写后**回读核对**（`lib/native-insert.ts`），提示区分「全部通过 / 部分失败 / 回读没找到」
 - 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
 - 验证：单测 **184 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7）；E2E **21/21** 场景通过（读日历查重、内部冲突、剪贴板来源、Android 壳读系统日历查重 + 写后回读核对 + 通知注入）；生产构建 `/` 路由 52 kB、**First Load JS 155 kB**，首屏约 390 ms（2026-10-26 基线）
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
+- 无账号设备可写（A5，2026-10-30）：设备上没有可写日历时自动创建 `ACCOUNT_TYPE_LOCAL` 本地日历「日程 Agent」（桥接口 `calendar.ensure`，见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.6），**不需要 Google 账号、不需要 GMS、不联网**；已在未登录任何账号的 API 37 模拟器上跑通「写 2 条 → 回读核对通过 → 重复添加判「已存在」且默认不勾选」
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

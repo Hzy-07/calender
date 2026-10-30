@@ -28,6 +28,7 @@ import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
 import {
+  ensureWritableCalendarNative,
   insertCalendarNative,
   isNativeShell,
   openNotificationSettings,
@@ -455,7 +456,7 @@ export default function HomePage() {
     });
   }, []);
 
-  /* ---------- Android 壳：读系统日历（权限 → calendar.query → 归一化 → 查重） ---------- */
+  /* ---------- Android 壳：读系统日历（权限 → 保证有本地日历 → calendar.query → 归一化） ---------- */
   const refreshNativeCalendar = useCallback(async () => {
     if (!isNativeShell()) return;
     setNativeBusy(true);
@@ -465,12 +466,30 @@ export default function HomePage() {
         showToast("未授权读日历，暂按 .ics 快照查重", "info");
         return;
       }
+      // 新装设备可能一个日历都没有（无 Google 账号）：先保证有可写日历，
+      // 没有就建本应用私有的本地日历（ACCOUNT_TYPE_LOCAL，不依赖任何账号/云同步）
+      let createdCalendar = false;
+      if (permissions.write) {
+        try {
+          const ensured = await ensureWritableCalendarNative();
+          createdCalendar = ensured.created;
+        } catch {
+          // 建不起来不挡「读」，写入时还会再试一次
+        }
+      }
       const parsed = await queryNativeEvents();
       setNativeCalendar({ events: parsed.events, loadedAt: Date.now() });
-      showToast(
-        `已从系统日历读取 ${parsed.events.length} 条（前后 30 天），写入前会先查重`,
-        "success",
-      );
+      if (createdCalendar) {
+        showToast(
+          `已创建本地日历「日程 Agent」（无需账号），已读取 ${parsed.events.length} 条`,
+          "success",
+        );
+      } else {
+        showToast(
+          `已从系统日历读取 ${parsed.events.length} 条（前后 30 天），写入前会先查重`,
+          "success",
+        );
+      }
     } catch (error) {
       showToast(
         `读取系统日历失败：${error instanceof Error ? error.message : "未知错误"}`,
@@ -492,6 +511,13 @@ export default function HomePage() {
       }
       setWritingMessageId(message.id);
       try {
+        // 写入前再确保一次：没有可写日历就建本地日历（幂等，已有则直接返回）
+        try {
+          const ensured = await ensureWritableCalendarNative();
+          if (ensured.created) showToast("已创建本地日历「日程 Agent」（无需账号）", "info");
+        } catch {
+          // 失败时交给下面的 insert 报具体错误
+        }
         const result = await insertCalendarNative(toNativeInsertEvents(events));
         let refreshed: ExistingEvent[] = nativeCalendar?.events ?? [];
         let verify: { verified: number; missing: string[] } = {

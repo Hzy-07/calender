@@ -114,15 +114,79 @@ object CalendarStore {
         return fallback
     }
 
+    /** 本地日历（本应用私有）的固定标识，用于「不依赖任何账号」地落日程 */
+    private const val LOCAL_ACCOUNT_NAME = "CalendarAgent"
+    private const val LOCAL_CALENDAR_NAME = "calendar-agent-local"
+    private const val LOCAL_CALENDAR_LABEL = "日程 Agent"
+
+    /**
+     * 确保有一个可写日历：[primaryCalendarId] 找不到时，自动创建一个
+     * `ACCOUNT_TYPE_LOCAL` 的本地日历（不依赖 Google 账号与任何云同步）。
+     *
+     * 返回 { calendarId, created }；创建失败抛异常由调用方提示。
+     */
+    fun ensureWritableCalendar(context: Context): JSONObject {
+        val existing = primaryCalendarId(context)
+        if (existing > 0) {
+            return JSONObject().put("calendarId", existing).put("created", false)
+        }
+        val id = createLocalCalendar(context)
+        return JSONObject().put("calendarId", id).put("created", true)
+    }
+
+    /** 建本地日历：普通插入失败时退回 sync-adapter 形式的 URI（部分 ROM 要求） */
+    private fun createLocalCalendar(context: Context): Long {
+        val values = ContentValues().apply {
+            put(CalendarContract.Calendars.ACCOUNT_NAME, LOCAL_ACCOUNT_NAME)
+            // ACCOUNT_TYPE_LOCAL：系统日历里「不与账号关联」的本地日历，不需要 Google 服务
+            put(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            put(CalendarContract.Calendars.NAME, LOCAL_CALENDAR_NAME)
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, LOCAL_CALENDAR_LABEL)
+            put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF3B82F6.toInt())
+            put(
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                CalendarContract.Calendars.CAL_ACCESS_OWNER,
+            )
+            put(CalendarContract.Calendars.OWNER_ACCOUNT, LOCAL_ACCOUNT_NAME)
+            put(CalendarContract.Calendars.CALENDAR_TIME_ZONE, TimeZone.getDefault().id)
+            put(CalendarContract.Calendars.VISIBLE, 1)
+            put(CalendarContract.Calendars.SYNC_EVENTS, 1)
+        }
+        val direct = runCatching {
+            context.contentResolver.insert(CalendarContract.Calendars.CONTENT_URI, values)
+        }.getOrNull()
+        if (direct != null) return ContentUris.parseId(direct)
+
+        val syncAdapterUri = CalendarContract.Calendars.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+            .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, LOCAL_ACCOUNT_NAME)
+            .appendQueryParameter(
+                CalendarContract.Calendars.ACCOUNT_TYPE,
+                CalendarContract.ACCOUNT_TYPE_LOCAL,
+            )
+            .build()
+        val inserted = context.contentResolver.insert(syncAdapterUri, values)
+            ?: throw IllegalStateException("系统日历不允许创建本地日历（写入被拒绝）")
+        return ContentUris.parseId(inserted)
+    }
+
     /** 批量写入；返回 { inserted: [{title, id}], failed: [{title, error}] } */
     fun insertAll(context: Context, events: JSONArray, calendarId: Long): JSONObject {
         val inserted = JSONArray()
         val failed = JSONArray()
-        val targetCalendar = if (calendarId > 0) calendarId else primaryCalendarId(context)
+        // 没有可写日历时先自动建本地日历（不依赖账号/Google 服务），再逐条写
+        val targetCalendar = if (calendarId > 0) {
+            calendarId
+        } else {
+            runCatching { ensureWritableCalendar(context).optLong("calendarId", -1L) }
+                .getOrDefault(-1L)
+        }
         if (targetCalendar <= 0) {
             return JSONObject().put("inserted", inserted).put(
                 "failed",
-                JSONArray().put(JSONObject().put("title", "").put("error", "没有可写的系统日历")),
+                JSONArray().put(
+                    JSONObject().put("title", "").put("error", "没有可写的系统日历，且创建本地日历失败"),
+                ),
             )
         }
         for (index in 0 until events.length()) {

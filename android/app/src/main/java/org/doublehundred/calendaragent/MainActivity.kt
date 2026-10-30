@@ -137,6 +137,7 @@ class MainActivity : Activity() {
             "calendar.permissions" -> deliverPermissions()
             "calendar.query" -> queryCalendar(requestId, payload)
             "calendar.insert" -> insertCalendar(requestId, payload)
+            "calendar.ensure" -> ensureCalendar(requestId)
             "clipboard.read" -> readClipboard(requestId)
             "notification.status" -> deliver(
                 reply(
@@ -279,6 +280,34 @@ class MainActivity : Activity() {
                     },
                     onFailure = {
                         deliver(errorEnvelope(requestId, "读取日历失败：" + (it.message ?: "unknown")))
+                    },
+                )
+            }
+        }.start()
+    }
+
+    /**
+     * 确保有一个可写日历：已有可写日历直接返回；没有就建一个本地日历
+     * （ACCOUNT_TYPE_LOCAL，不依赖 Google 账号 / 任何云同步）。
+     */
+    private fun ensureCalendar(requestId: String) {
+        if (!wantsCalendarWrite()) {
+            ensureCalendarPermissions()
+            deliver(errorEnvelope(requestId, "没有日历写入权限，无法创建本地日历"))
+            return
+        }
+        Thread {
+            val result = runCatching { CalendarStore.ensureWritableCalendar(this) }
+            mainHandler.post {
+                result.fold(
+                    onSuccess = { info -> deliver(reply("calendar.ensure.result", requestId, info)) },
+                    onFailure = {
+                        deliver(
+                            errorEnvelope(
+                                requestId,
+                                "创建本地日历失败：" + (it.message ?: "unknown"),
+                            ),
+                        )
                     },
                 )
             }

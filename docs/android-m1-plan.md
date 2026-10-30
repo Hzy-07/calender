@@ -88,13 +88,14 @@ gradle/wrapper/gradle-wrapper.properties  # 钉死的版本与下载地址，如
 | `calendar.query` | `{ daysBack: 30, daysForward: 30, calendarIds?: string[] }` | `calendar.query.result { rows: RawRow[] }` | 读已有日程；`RawRow` 用 CalendarContract 列名（`_ID`/`TITLE`/`DTSTART`/`DTEND`/`ALL_DAY`/`EVENT_TIMEZONE`/`RRULE`/`EVENT_LOCATION`/`CALENDAR_ID`）；`DTSTART` 为**毫秒时间戳** |
 | `calendar.insert` | `{ events: ParsedEvent[], calendarId?: string }` | `calendar.insert.result { inserted: string[], failed: {title, error}[] }` | 只写用户勾选且未判重的条目；逐条写，部分失败不回滚 |
 | `calendar.permissions` | `{}` | `calendar.permissions.result { read: boolean, write: boolean }` | 首次进入时调用，决定是否显示「读日历」能力的降级文案 |
+| `calendar.ensure` | `{}` | `calendar.ensure.result { calendarId: number, created: boolean }` | 保证存在可写日历：有就复用，没有就建 `ACCOUNT_TYPE_LOCAL` 本地日历（不需要账号/GMS，见 §7.6）；读日历与写日历前各调一次（幂等） |
 | `clipboard.read` | `{}` | `clipboard.read.result { text: string }` | Android 12+ 会弹系统「已粘贴」提示；仅前台调用一次，不轮询 |
 
 ### 4.2 Native → Web
 
 | type | payload | 时机 |
 | --- | --- | --- |
-| `bootstrap` | `{ platform: "android", timeZone, apiLevel, permissions }` | WebView 加载完成后立即发，Web 侧据此把「读日历」从 `.ics` 快照切成实时查询 |
+| `bootstrap` | `{ platform: "android", timeZone, apiLevel, permissions, notification: {enabled} }` | WebView 加载完成后立即发，Web 侧据此把「读日历」从 `.ics` 快照切成实时查询 |
 | `share.payload` | `{ source: MessageSource, text?, imageDataUrls?: string[] }` | 收到 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`；`source.type = "share"`，`capturedAt` 为收到 Intent 的时刻 |
 | `notification.payload` | `{ source: MessageSource, text, originApp }`（内测版） | `NotificationListenerService` 命中日程关键词时；`source.type = "notification"` |
 | `calendar.query.result` / `calendar.insert.result` | 见上 | 对请求的应答，`requestId` 原样回传 |
@@ -300,9 +301,45 @@ Web 侧现在能在壳里直接拿系统日历做写前查重，浏览器里行�
 | 解析链路 | mock 模型返回 2 条日程，表格/勾选/工具栏正常 |
 | 写入错误分支 | 「写入系统日历」→ toast「已写入 0 条，1 条失败：没有可写的系统日历」（明确报错，不假成功） |
 
-**环境限制（不是代码问题）**：模拟器是全新 Google Play 镜像，**没登录任何账号 ⇒ 系统日历里 0 个日历**；`CalendarContract` 又不允许非 sync-adapter 写 `account_name`（`adb shell content insert` 报 `Only sync adapters may write to account_name`），因此 A2 的「读到已有日程」和 A3 的「写入并回读」在模拟器上无法造出前置数据。要验完这两条，需在模拟器里加 Google 账号，或换有日历账号的实体机。
+**环境限制（已被 §7.6 解决）**：模拟器是全新 Google Play 镜像，**没登录任何账号 ⇒ 系统日历里 0 个日历**；`CalendarContract` 又不允许非 sync-adapter 直接写 `account_name`（`adb shell content insert` 报 `Only sync adapters may write to account_name`）。这暴露了一个真实场景：新机/无账号设备上「写系统日历」必然失败。解决方式见 §7.6（应用自动创建 `ACCOUNT_TYPE_LOCAL` 本地日历）。
 
-**设备联调脚本**：`scripts/android-device-smoke.mjs` —— WebView CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）+ Playwright 驱动设备内页面：注入 mock 配置 → 断言 Bridge 按钮 → 发文本断言 2 行 → 点写入（无日历时明确报错）。截图落 `e2e/artifacts/20-device-*` ~ `22-device-write-error.png`。
+**设备联调脚本**：`scripts/android-device-smoke.mjs` —— WebView CDP（`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`）+ Playwright 驱动设备内页面：注入 mock 配置 → 断言 Bridge 按钮 → 发文本解析 → 点「写入系统日历」→ 断言回读通过 → 再发同一条断言「已存在」且自动取消勾选。截图落 `e2e/artifacts/20-device-*` ~ `24-device-duplicate.png`。另有 `scripts/android-diag-bridge.mjs`（`--snapshot` 模式一次打印 permissions/notification/ensure/query 的原始回包，排查桥问题用）。
+
+### 7.6 无账号设备：自动创建本地日历（2026-10-30，设备上验证通过）
+
+**问题**：`CalendarContract` 的模型是「先有日历，才能写事件」。真机一般有账号同步出来的日历，但没有 Google 账号/未登录/纯本地设备上日历表是空的，写入直接失败。用户明确要求：**不能靠用户自己去别处建日历账号，也不能依赖 Google 服务**。
+
+**方案（三层，从轻到重）**：
+
+1. **写前 ensure**：`CalendarStore.ensureWritableCalendar(context)` —— 有可写日历（`primaryCalendarId()`：VISIBLE=1 且 access≥CONTRIBUTOR，优先 IS_PRIMARY）就直接用；一个都没有就创建 `ACCOUNT_TYPE_LOCAL` 本地日历：
+
+   | 字段 | 值 |
+   | --- | --- |
+   | `ACCOUNT_NAME` | `CalendarAgent` |
+   | `ACCOUNT_TYPE` | `CalendarContract.ACCOUNT_TYPE_LOCAL` |
+   | `NAME` | `calendar-agent-local` |
+   | `CALENDAR_DISPLAY_NAME` | 日程 Agent |
+   | `CALENDAR_ACCESS_LEVEL` / `OWNER_ACCOUNT` | `CAL_ACCESS_OWNER` / `CalendarAgent` |
+   | `VISIBLE` / `SYNC_EVENTS` | 1 / 1 |
+
+   普通 `insert` 失败时回退 `CALLER_IS_SYNCADAPTER=true` 的 URI 形式（部分 ROM 只认这个）。返回 `{ calendarId, created }`，Web 侧据此提示「已创建本地日历「日程 Agent」（无需账号）」。
+2. **桥接口**：新增 `calendar.ensure`（Web→Native），`lib/native-bridge.ts` 的 `ensureWritableCalendarNative(): Promise<{calendarId,created}>`；`refreshNativeCalendar()` 在读之前 ensure，`handleWriteNative()` 在写之前再 ensure（幂等）。
+3. **兜底**：若 provider 连本地日历也拒绝创建，写入仍报明确错误（`没有可写的系统日历，且创建本地日历失败`），用户可改用「导出 .ics」；**全程只用 AOSP `CalendarContract`，不需要 GMS、不需要账号、不联网**。
+
+**设备验证（emulator-5556，API 37，未登录任何账号）**：
+
+```
+content query calendars → _id=1, account_name=CalendarAgent, account_type=LOCAL,
+                          calendar_displayName=日程 Agent, calendar_access_level=700, visible=1
+content query events    → calendar_id=1, 高等数学（第 3–10 周） dtstart=1793772000000
+                          eventTimezone=Asia/Shanghai rrule=FREQ=WEEKLY;BYDAY=WE;COUNT=8
+                          提交实验报告 dtstart=1793980740000
+```
+
+`scripts/android-device-smoke.mjs`：**5/5 通过**（进入主界面 → Bridge bootstrap → 文本解析 2 条 → 写入并回读核对通过 → 重复添加识别「已存在」且默认不勾选）。
+
+**结论**：M1 在「无 Google 账号、无 GMS 依赖」的纯本地设备上完成 A2/A3 闭环；本地日历对用户可见（系统日历 App 里显示「日程 Agent」），可自行删除，删掉后下次写入会重建。
+
 
 ## 8. 风险
 
