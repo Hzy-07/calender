@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   activeDays,
   addCalendarDays,
+  describeEventForChat,
   eventTouchesDay,
   eventsOfDay,
+  formatEventRange,
   formatRangeTitle,
   isSameDay,
   layoutTimedEvents,
@@ -249,5 +251,43 @@ describe("解析结果转预览事件", () => {
 
   it("非法时间被丢弃", () => {
     expect(previewEventsFromParsed([parsedEvent({ startAt: "not-a-date" })])).toHaveLength(0);
+  });
+});
+
+describe("事件详情文案", () => {
+  const base = (over: Partial<PreviewEvent> = {}): PreviewEvent => ({
+    id: "parsed:1",
+    title: "高等数学",
+    start: new Date(2026, 10, 4, 14, 0),
+    end: new Date(2026, 10, 4, 15, 40),
+    allDay: false,
+    origin: "parsed",
+    location: "教学楼 A301",
+    ...over,
+  });
+
+  it("同一天给出 日期+时段", () => {
+    expect(formatEventRange(base())).toBe("11/4 周三 14:00–15:40");
+  });
+
+  it("全天事件只给日期 + 全天标记", () => {
+    expect(formatEventRange(base({ allDay: true }))).toBe("11/4 周三 · 全天");
+  });
+
+  it("跨天带上结束日期", () => {
+    const range = formatEventRange(
+      base({ start: new Date(2026, 10, 6, 23, 59), end: new Date(2026, 10, 7, 0, 59) }),
+    );
+    expect(range).toBe("11/6 周五 23:59 – 11/7 00:59");
+  });
+
+  it("describeEventForChat 组合标题、时间与地点", () => {
+    expect(describeEventForChat(base())).toBe("「高等数学」，11/4 周三 14:00–15:40，地点：教学楼 A301");
+  });
+
+  it("没有地点时不出现「地点：」", () => {
+    expect(describeEventForChat(base({ location: undefined }))).toBe(
+      "「高等数学」，11/4 周三 14:00–15:40",
+    );
   });
 });

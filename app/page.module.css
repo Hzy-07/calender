@@ -256,3 +256,68 @@
     padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* ---------------- 分屏：上半日历 / 下半对话 ---------------- */
+
+.calendarPane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 分屏时日历只占上半部分；下半留给对话与输入框 */
+.calendarPaneSplit {
+  flex: 0 0 46%;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.referenceBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-soft, rgba(59, 110, 245, 0.06));
+  font-size: 12px;
+  min-width: 0;
+}
+
+.referenceTag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(59, 110, 245, 0.16);
+  color: #1e4fd8;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.referenceTitle {
+  flex: none;
+  max-width: 40%;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.referenceTime {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-muted, #666);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .calendarPaneSplit {
+    flex: 0 0 42%;
+  }
+
+  .referenceTitle {
+    max-width: 32%;
+  }
+}

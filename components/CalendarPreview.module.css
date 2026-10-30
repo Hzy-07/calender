@@ -66,7 +66,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .weekdayRow {
@@ -92,7 +93,8 @@
 
 .weekRow {
   flex: 1;
-  min-height: 0;
+  /* 分屏 / 窄屏下六周会被压扁到看不清日程，给个下限让月视图整体可滚动 */
+  min-height: 58px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
@@ -156,12 +158,20 @@
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
+  border: 0;
   border-radius: 4px;
+  font-family: inherit;
   font-size: 11px;
   line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.chip:hover {
+  filter: brightness(0.96);
 }
 
 .chipText {
@@ -270,9 +280,13 @@
 
 .allDayChip {
   padding: 1px 6px;
+  border: 0;
   border-radius: 4px;
+  font-family: inherit;
   font-size: 11px;
   line-height: 1.7;
+  text-align: left;
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -339,13 +353,21 @@
   position: absolute;
   z-index: 1;
   padding: 2px 6px;
-  border-radius: 4px;
+  border: 0;
   border-left: 3px solid currentColor;
+  border-radius: 4px;
+  font-family: inherit;
   font-size: 11px;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.timeEvent:hover {
+  filter: brightness(0.96);
 }
 
 .timeEventTitle {
@@ -405,4 +427,85 @@
   .nowLine {
     left: 44px;
   }
+}
+
+/* ---------- 事件详情卡片 ---------- */
+
+.detailBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.32);
+}
+
+.detailCard {
+  width: min(360px, 100%);
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detailHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.detailTitle {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.detailList {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detailRow {
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.detailRow dt {
+  flex: none;
+  width: 40px;
+  color: var(--fg-muted, #666);
+}
+
+.detailRow dd {
+  margin: 0;
+  flex: 1;
+  word-break: break-word;
+}
+
+.detailHint {
+  color: var(--fg-muted, #666);
+}
+
+.detailBadge {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.detailFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

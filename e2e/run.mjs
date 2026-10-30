@@ -699,6 +699,55 @@ async function main() {
     await page.locator('[data-testid="composer-textarea"]').waitFor({ state: "visible", timeout: 10000 });
   })();
 
+  await check("事件详情 + 上半日历 / 下半对话分屏编辑", async () => {
+    await page.click('[data-testid="open-preview"]');
+    await page.locator('[data-testid="calendar-preview"]').waitFor({ state: "visible", timeout: 10000 });
+
+    // 点第一个日程 chip → 详情卡片
+    const chip = page.locator('[data-testid="preview-chip"]').first();
+    await chip.waitFor({ state: "visible", timeout: 10000 });
+    const chipText = (await chip.textContent())?.trim() ?? "";
+    await chip.click();
+    await page.locator('[data-testid="event-detail"]').waitFor({ state: "visible", timeout: 10000 });
+    const detailTitle = (await page.locator('[data-testid="event-detail-title"]').textContent())?.trim() ?? "";
+    assert(detailTitle.length > 0, "详情卡片标题为空");
+    assert(chipText.includes(detailTitle.slice(0, 4)), `详情标题与 chip 不一致：${chipText} vs ${detailTitle}`);
+    await shot(page, "36-event-detail");
+
+    // 在对话中编辑 → 分屏：上半日历、下半对话，输入框预填编辑指令
+    await page.click('[data-testid="event-detail-edit"]');
+    await page.locator('[data-testid="event-reference"]').waitFor({ state: "visible", timeout: 10000 });
+    const refTitle = (await page.locator('[data-testid="reference-title"]').textContent())?.trim() ?? "";
+    assert(refTitle === detailTitle, `引用条标题不对：${refTitle}`);
+    const textarea = page.locator('[data-testid="composer-textarea"]');
+    await textarea.waitFor({ state: "visible", timeout: 10000 });
+    const seeded = await textarea.inputValue();
+    assert(seeded.startsWith("修改这个事件："), `输入框没有预填编辑指令：${seeded}`);
+    assert(seeded.includes(detailTitle), `预填文案里没有事件标题：${seeded}`);
+
+    // 上半日历确实只占一部分高度，下半是对话
+    const boxes = await page.evaluate(() => {
+      const cal = document.querySelector('[data-testid="split-calendar"]')?.getBoundingClientRect();
+      const composer = document.querySelector('[data-testid="composer-textarea"]')?.getBoundingClientRect();
+      return {
+        calTop: cal?.top ?? -1,
+        calHeight: cal?.height ?? -1,
+        composerTop: composer?.top ?? -1,
+        viewport: window.innerHeight,
+      };
+    });
+    assert(boxes.calHeight > 0 && boxes.calHeight <= boxes.viewport * 0.6, `日历面板高度异常：${JSON.stringify(boxes)}`);
+    assert(boxes.composerTop > boxes.calTop + boxes.calHeight / 2, `输入框不在日历面板下方：${JSON.stringify(boxes)}`);
+    await shot(page, "37-event-split-edit");
+
+    // 取消引用 → 回到纯日历预览
+    await page.click('[data-testid="clear-reference"]');
+    await page.locator('[data-testid="event-reference"]').waitFor({ state: "hidden", timeout: 10000 });
+    await page.locator('[data-testid="calendar-preview"]').waitFor({ state: "visible", timeout: 10000 });
+    await page.click('[data-testid="preview-close"]');
+    await page.locator('[data-testid="composer-textarea"]').waitFor({ state: "visible", timeout: 10000 });
+  })();
+
   await check("Android 壳：Bridge 读系统日历后查重并标「已存在」", async () => {
     // 用 addInitScript 假装成 WebView 壳：暴露 window.CalendarBridge，并在页面就绪后下发 bootstrap
     await context.addInitScript(() => {

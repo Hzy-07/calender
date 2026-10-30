@@ -41,6 +41,8 @@ import {
 import { parseCalendarContractRows } from "@/lib/calendar-contract";
 import { toNativeInsertEvents, verifyInsertedEvents } from "@/lib/native-insert";
 import {
+  describeEventForChat,
+  formatEventRange,
   previewEventsFromExisting,
   previewEventsFromParsed,
   type PreviewEvent,
@@ -108,6 +110,8 @@ export default function HomePage() {
   const [showSettings, setShowSettings] = useState(false);
   /** 日历预览（月 / 3 日 / 日）是否占满主区域 */
   const [showPreview, setShowPreview] = useState(false);
+  /** 从预览里「引用到对话」的事件：非空时切到「上半日历 / 下半对话」分屏 */
+  const [referencedEvent, setReferencedEvent] = useState<PreviewEvent | null>(null);
   const [showImportGuide, setShowImportGuide] = useState(false);
   const [importFileName, setImportFileName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -459,6 +463,19 @@ export default function HomePage() {
     [],
   );
 
+  /* 预览里点「在对话中编辑」：带着事件引用切到分屏，输入框预填编辑指令 */
+  const handleReferenceEvent = useCallback(
+    (event: PreviewEvent) => {
+      setReferencedEvent(event);
+      setShowPreview(true);
+      handleQuickExample(`修改这个事件：${describeEventForChat(event)}。改成：`);
+    },
+    [handleQuickExample],
+  );
+
+  /* 关闭分屏里的引用条：回到纯日历预览，不清空对话 */
+  const clearReference = useCallback(() => setReferencedEvent(null), []);
+
   /* 从系统日历读一次并归一化（写入后的回读核对也复用它） */
   const queryNativeEvents = useCallback(async () => {
     const { rows } = await queryCalendarNative(30, 30);
@@ -771,10 +788,45 @@ export default function HomePage() {
         </header>
 
         {showPreview ? (
-          <CalendarPreview events={previewEvents} onClose={() => setShowPreview(false)} />
-        ) : (
-          <>
-            <div className={styles.scrollArea} ref={composerFocusRef}>
+          <div
+            className={`${styles.calendarPane} ${referencedEvent ? styles.calendarPaneSplit : ""}`}
+            data-testid="split-calendar"
+          >
+            <CalendarPreview
+              events={previewEvents}
+              compact={Boolean(referencedEvent)}
+              onClose={() => {
+                setShowPreview(false);
+                setReferencedEvent(null);
+              }}
+              onEditEvent={handleReferenceEvent}
+            />
+          </div>
+        ) : null}
+
+        {showPreview && referencedEvent ? (
+          <div className={styles.referenceBar} data-testid="event-reference">
+            <span className={styles.referenceTag}>编辑事件</span>
+            <span className={styles.referenceTitle} data-testid="reference-title">
+              {referencedEvent.title}
+            </span>
+            <span className={styles.referenceTime}>{formatEventRange(referencedEvent)}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              data-testid="clear-reference"
+              onClick={clearReference}
+            >
+              取消引用
+            </button>
+          </div>
+        ) : null}
+
+        <div
+          className={styles.scrollArea}
+          ref={composerFocusRef}
+          hidden={showPreview && !referencedEvent}
+        >
           {!hasMessages ? (
             <section className={styles.hero}>
               <div className={styles.heroBadge}>M0 · Web demo</div>
@@ -843,7 +895,10 @@ export default function HomePage() {
           )}
         </div>
 
-        <div className={styles.composerArea}>
+        <div
+          className={styles.composerArea}
+          hidden={showPreview && !referencedEvent}
+        >
           <Composer
             disabled={chat.busy}
             longEdge={settings.imageLongEdge}
@@ -858,8 +913,6 @@ export default function HomePage() {
             }
           />
         </div>
-          </>
-        )}
       </main>
 
       {settingsLoaded && showOnboarding && (

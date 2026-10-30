@@ -184,6 +184,29 @@ export function formatDayTitle(cursor: Date): string {
   }`;
 }
 
+/** 事件的「日期 + 时间段」文案，例如 `11/4 周三 14:00–15:40`；全天事件只给日期 */
+export function formatEventRange(event: PreviewEvent): string {
+  const start = event.start;
+  const day = `${start.getMonth() + 1}/${start.getDate()} ${WEEKDAY_LABELS[start.getDay()]}`;
+  if (event.allDay) return `${day} · 全天`;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const from = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+  const to = `${pad(event.end.getHours())}:${pad(event.end.getMinutes())}`;
+  const sameDay =
+    start.getFullYear() === event.end.getFullYear() &&
+    start.getMonth() === event.end.getMonth() &&
+    start.getDate() === event.end.getDate();
+  if (sameDay) return `${day} ${from}–${to}`;
+  return `${day} ${from} – ${event.end.getMonth() + 1}/${event.end.getDate()} ${to}`;
+}
+
+/** 引用到对话时的完整描述：标题 + 时间 + 地点，模型据此改期/改地点 */
+export function describeEventForChat(event: PreviewEvent): string {
+  const parts = [`「${event.title}」`, formatEventRange(event)];
+  if (event.location) parts.push(`地点：${event.location}`);
+  return parts.join("，");
+}
+
 export function formatRangeTitle(view: CalendarView, cursor: Date): string {
   if (view === "month") return formatMonthTitle(cursor);
   if (view === "day") return formatDayTitle(cursor);

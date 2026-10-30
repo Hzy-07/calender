@@ -58,10 +58,46 @@ console.log(`✓ 日视图：1 列`);
 await shot("35-device-preview-day");
 
 await tap('[data-testid="preview-view-month"]');
+
+// 点 chip → 详情卡片 → 上半日历 / 下半对话分屏
+await tap('[data-testid="preview-chip"]');
+await page.locator('[data-testid="event-detail"]').waitFor({ state: "visible", timeout: 10000 });
+const detailTitle = (await page.locator('[data-testid="event-detail-title"]').textContent())?.trim() ?? "";
+if (!detailTitle) throw new Error("详情卡片标题为空");
+console.log(`✓ 事件详情卡片：「${detailTitle}」`);
+await shot("38-device-event-detail");
+
+await tap('[data-testid="event-detail-edit"]');
+await page.locator('[data-testid="event-reference"]').waitFor({ state: "visible", timeout: 10000 });
+const seeded = await page.locator('[data-testid="composer-textarea"]').inputValue();
+if (!seeded.startsWith("修改这个事件：")) throw new Error(`输入框没有预填编辑指令：${seeded}`);
+const splitBoxes = await page.evaluate(() => {
+  const cal = document.querySelector('[data-testid="split-calendar"]')?.getBoundingClientRect();
+  const composer = document.querySelector('[data-testid="composer-textarea"]')?.getBoundingClientRect();
+  return {
+    calHeight: cal?.height ?? -1,
+    calTop: cal?.top ?? -1,
+    composerTop: composer?.top ?? -1,
+    viewport: window.innerHeight,
+  };
+});
+if (splitBoxes.calHeight <= 0 || splitBoxes.calHeight > splitBoxes.viewport * 0.65) {
+  throw new Error(`分屏日历年占比异常：${JSON.stringify(splitBoxes)}`);
+}
+if (splitBoxes.composerTop < splitBoxes.calTop + splitBoxes.calHeight) {
+  throw new Error(`输入框不在日历下方：${JSON.stringify(splitBoxes)}`);
+}
+console.log(`✓ 分屏：日历 ${Math.round(splitBoxes.calHeight)}px / 视口 ${splitBoxes.viewport}px`);
+await shot("39-device-event-split");
+
+await tap('[data-testid="clear-reference"]');
+await page.locator('[data-testid="event-reference"]').waitFor({ state: "hidden", timeout: 10000 });
+console.log("✓ 取消引用后回到整页日历");
+
 await tap('[data-testid="preview-close"]');
 await page.locator('[data-testid="composer-textarea"]').waitFor({ state: "visible", timeout: 10000 });
 console.log("✓ 关闭预览后回到对话");
 
 if (errors.length > 0) throw new Error(`页面运行时报错：${errors.join(" | ")}`);
-console.log("== 通过：设备端日历预览三视图 ==");
+console.log("== 通过：设备端日历预览三视图 + 详情 + 分屏编辑 ==");
 await browser.close();
