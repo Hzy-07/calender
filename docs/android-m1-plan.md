@@ -19,19 +19,41 @@ M1 不重写 UI，用 **WebView 壳复用现有 Web demo**（`repos/calendar-age
 | --- | --- | --- |
 | Android SDK | `%LOCALAPPDATA%\Android\Sdk`（platforms 35 / 36.1、build-tools 36.0.0、platform-tools、emulator、system-images） | 可用 |
 | cmdline-tools / sdkmanager | 缺失 | 需要时装（用于补 NDK/新 platform） |
-| Gradle | 未安装（无 wrapper 工程） | 需先 `gradle wrapper` 或下载 wrapper jar；建议固定 Gradle 8.9 + AGP 8.7.x |
-| JDK | 25.0.3（Microsoft OpenJDK） | **AGP 8.x 不支持，需装 JDK 21** 并在 `gradle.properties` 指定 `org.gradle.java.home` |
+| Gradle | 未安装（无 wrapper 工程） | **用 Gradle Wrapper**（项目自带 `gradlew`，首次运行自动拉取固定版本），无需全局安装 Gradle |
+| JDK | 系统 `JAVA_HOME` 指向 25.0.3；**已装 JDK 21.0.13 到 `%USERPROFILE%\tools\jdk-21.0.13`**（用户级，`JAVA_HOME_21` 已设） | 构建 Android 时用 JDK 21：`gradle.properties` 写 `org.gradle.java.home` 或临时 `$env:JAVA_HOME` |
 | adb | `...\Google.PlatformTools...\platform-tools\adb.exe` | 可用 |
 | 设备 | 无真机常连（可走无线 adb / SSH） | 先用模拟器（system-images 已有） |
 
-工具链准备（未执行，动手时按顺序）：
+工具链现状补充（2026-10-30 13:20 实测）：
 
 ```powershell
-# 1) JDK 21（固定版本，避免 JDK 25 的 class file 69 问题）
-winget install --id Microsoft.OpenJDK.21 -e --source winget
-# 2) 生成 wrapper：临时装 gradle 8.9 或直接用 gradle-wrapper.jar 模板
-# 3) SDK 组件（如后续需要）：用 cmdline-tools 的 sdkmanager 补；当前 platforms 35/36.1 够用
+# JDK 21 用「下载 zip + 解压到用户目录」的方式装的（非管理员，MSI 无法静默提权）：
+#   源：https://aka.ms/download-jdk/microsoft-jdk-21-windows-x64.zip（重定向到 21.0.13.0.2 的 zip）
+#   落点：%USERPROFILE%\tools\jdk-21.0.13（java/javac 实测 21.0.13.0.2 LTS）
+#   已设用户级环境变量 JAVA_HOME_21；系统 JAVA_HOME 保持 JDK 25 不动（避免影响其他工具链）
+$env:JAVA_HOME = "$env:USERPROFILE\tools\jdk-21.0.13"   # 仅 Android 构建时用
 ```
+
+`winget install Microsoft.OpenJDK.21` 在本机不可用：当前 shell 非管理员，MSI 需要提权；且 winget 的非交互模式无法弹 UAC。后续若想系统级安装，用管理员终端执行同一条命令即可。
+
+### 2.1 Gradle Wrapper 是什么
+
+Wrapper 是**项目自带的 Gradle 启动器**，一共 4 个文件提交进仓库：
+
+```
+gradlew            # macOS / Linux 启动脚本
+gradlew.bat        # Windows 启动脚本
+gradle/wrapper/gradle-wrapper.jar         # 下载/校验/启动器（约 60 KB）
+gradle/wrapper/gradle-wrapper.properties  # 钉死的版本与下载地址，如 8.9-bin
+```
+
+作用：
+
+1. **免装 Gradle**：clone 后直接 `gradlew.bat assembleDebug`，它按 `gradle-wrapper.properties` 里的版本去 `~/.gradle/wrapper/dists` 找，没有就自动下载一次并复用（之后离线可用）。
+2. **版本一致**：所有人、CI、IDE 都用同一个 Gradle 版本，不会出现「我这能编你那报错」。
+3. **可审计**：版本号在仓库里可见，升级 Gradle = 改一行 properties + 提交。
+
+创建方式（本机不装 Gradle 也能做）：从固定 tag 的 Gradle 发行包/官方仓库取这 4 个文件，把 `distributionUrl` 写成 `gradle-8.9-bin.zip`；或临时装一次 Gradle 跑 `gradle wrapper --gradle-version 8.9 --distribution-type bin` 生成后卸掉。**本项目 A1 步骤会直接提交 wrapper，pin 8.9 + AGP 8.7.x。**
 
 ## 3. 架构
 
