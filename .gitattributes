@@ -1,0 +1,19 @@
+# 换行统一：仓库内一律 LF（Windows 下 checkout 也保持 LF），
+# 批处理脚本单独保留 CRLF，否则 cmd.exe 解析容易出问题。
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制：不要做任何文本转换
+*.docx binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.jar binary
+*.apk binary
+*.zip binary
+*.woff binary
+*.woff2 binary
