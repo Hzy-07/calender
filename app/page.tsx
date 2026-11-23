@@ -17,9 +17,11 @@ import type {
 import { DEFAULT_SETTINGS, isSettingsComplete } from "@/lib/types";
 import {
   loadCalendarSnapshot,
+  loadEvalNextSampleId,
   loadOnboarded,
   loadSettings,
   saveCalendarSnapshot,
+  saveEvalNextSampleId,
   saveOnboarded,
   saveSettings,
   uid,
@@ -27,6 +29,15 @@ import {
 import { browserTimeZone } from "@/lib/time";
 import { testConnection } from "@/lib/llm";
 import { buildIcs, downloadIcsFile, icsFileName } from "@/lib/ics";
+import {
+  buildSessionPredictionRows,
+  downloadCsvFile,
+  nextSampleId,
+  parseSampleId,
+  predictionsFileName,
+  toPredictionRows,
+  toPredictionsCsv,
+} from "@/lib/eval-export";
 import {
   ensureWritableCalendarNative,
   insertCalendarNative,
@@ -61,6 +72,7 @@ import CalendarSnapshotDialog from "@/components/CalendarSnapshotDialog";
 import DebugPanel from "@/components/DebugPanel";
 import Toast, { type ToastItem } from "@/components/Toast";
 import ImportGuideDialog from "@/components/ImportGuideDialog";
+import EvalExportDialog, { type EvalExportScope } from "@/components/EvalExportDialog";
 import styles from "./page.module.css";
 
 const QUICK_EXAMPLES = [
@@ -114,6 +126,10 @@ export default function HomePage() {
   const [referencedEvent, setReferencedEvent] = useState<PreviewEvent | null>(null);
   const [showImportGuide, setShowImportGuide] = useState(false);
   const [importFileName, setImportFileName] = useState("");
+  /** 导出评测 CSV：非空表示弹窗打开，导出这张表（或整个会话） */
+  const [evalExportFor, setEvalExportFor] = useState<AssistantMessage | null>(null);
+  /** 下次导出预填的 sample_id；导出后自动 +1 */
+  const [evalNextSampleId, setEvalNextSampleId] = useState("S0001");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState<ToastItem | null>(null);
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
@@ -163,6 +179,10 @@ export default function HomePage() {
   }, []);
 
   const chat = useChat({ settings, onDebug: debugLog, onToast: showToast });
+
+  useEffect(() => {
+    setEvalNextSampleId(loadEvalNextSampleId());
+  }, []);
 
   /* ---------- 初始化：读取本地设置 / 是否已看过向导 / debug 开关 ---------- */
   useEffect(() => {
@@ -380,6 +400,54 @@ export default function HomePage() {
       setShowImportGuide(true);
     },
     [duplicatesByMessage, showToast],
+  );
+
+  const evalSessionSampleCount = useMemo(
+    () =>
+      (chat.activeSession?.messages ?? []).filter(
+        (message) => message.role === "assistant" && (message.events?.length ?? 0) > 0,
+      ).length,
+    [chat.activeSession],
+  );
+
+  /* ---------- 评测 CSV 导出（对接 eval/evaluate.py） ---------- */
+  const handleExportCsv = useCallback((message: AssistantMessage) => {
+    setEvalExportFor(message);
+  }, []);
+
+  const handleConfirmExportCsv = useCallback(
+    async ({ sampleId, scope }: { sampleId: string; scope: EvalExportScope }) => {
+      if (!evalExportFor) return;
+      const messages = (chat.activeSession?.messages ?? []).filter(
+        (message) => message.role === "assistant",
+      );
+      const rows =
+        scope === "session"
+          ? buildSessionPredictionRows(messages, parseSampleId(sampleId) ?? 1).rows
+          : toPredictionRows(evalExportFor.events ?? [], sampleId);
+      if (rows.length === 0) {
+        showToast("这次解析没有事件，先解析出表格再导出", "error");
+        return;
+      }
+      const sampleIds = Array.from(new Set(rows.map((row) => row.sample_id)));
+      const fileName = predictionsFileName(sampleIds);
+      const csv = toPredictionsCsv(rows);
+      if (!downloadCsvFile(csv, fileName)) {
+        try {
+          await navigator.clipboard.writeText(csv);
+          showToast("浏览器不支持自动下载，已把 CSV 复制到剪贴板", "info");
+        } catch {
+          showToast("导出失败：浏览器不支持下载，也不支持复制", "error");
+        }
+        return;
+      }
+      const next = nextSampleId(sampleIds[sampleIds.length - 1]);
+      saveEvalNextSampleId(next);
+      setEvalNextSampleId(next);
+      setEvalExportFor(null);
+      showToast(`已导出 ${fileName}（${rows.length} 行）`, "success");
+    },
+    [chat.activeSession, evalExportFor, showToast],
   );
 
   /* ---------- 日历快照（读日历） ---------- */
@@ -875,6 +943,7 @@ export default function HomePage() {
               busy={chat.busy}
               onCopy={handleCopy}
               onExport={handleExport}
+              onExportCsv={handleExportCsv}
               onToggleCheck={(messageId, eventId, checked) =>
                 chat.toggleCheck(messageId, eventId, checked)
               }
@@ -975,6 +1044,17 @@ export default function HomePage() {
         onImport={handleSnapshotImport}
         onClear={handleSnapshotClear}
       />
+
+      {evalExportFor && (
+        <EvalExportDialog
+          open
+          messageEventCount={evalExportFor.events?.length ?? 0}
+          sessionSampleCount={evalSessionSampleCount}
+          defaultSampleId={evalNextSampleId}
+          onClose={() => setEvalExportFor(null)}
+          onConfirm={(options) => void handleConfirmExportCsv(options)}
+        />
+      )}
 
       <Toast toast={toast} onClose={() => setToast(null)} />
 

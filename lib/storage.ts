@@ -13,6 +13,8 @@ export const STORAGE_KEYS = {
   activeSession: `${PREFIX}active-session`,
   /** 本机日历快照（导入的 .ics），用于「写之前先读日历」去重 */
   calendarSnapshot: `${PREFIX}calendar-snapshot`,
+  /** 下次导出评测 CSV 时预填的 sample_id（导出后自动 +1） */
+  evalNextSample: `${PREFIX}eval-next-sample`,
 } as const;
 
 function hasWindow(): boolean {
@@ -167,4 +169,13 @@ export function uid(prefix = ""): string {
       ? crypto.randomUUID().slice(0, 8)
       : Math.random().toString(36).slice(2, 10);
   return `${prefix}${Date.now().toString(36)}${rand}`;
+}
+/** 评测导出的下一个 sample_id：连续喂样本时不用每次手改 */
+export function loadEvalNextSampleId(): string {
+  const saved = read<string | null>(STORAGE_KEYS.evalNextSample, null);
+  return typeof saved === "string" && saved.trim() ? saved.trim() : "S0001";
+}
+
+export function saveEvalNextSampleId(sampleId: string): void {
+  write(STORAGE_KEYS.evalNextSample, sampleId.trim());
 }

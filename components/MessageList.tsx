@@ -23,6 +23,7 @@ interface MessageListProps {
   busy: boolean;
   onCopy: (message: AssistantMessage) => void;
   onExport: (message: AssistantMessage) => void;
+  onExportCsv: (message: AssistantMessage) => void;
   onToggleCheck: (messageId: string, eventId: string, checked: boolean) => void;
   onToggleAll: (messageId: string, checked: boolean) => void;
   onEditEvent: (messageId: string, event: ParsedEvent) => void;
@@ -190,6 +191,7 @@ export default function MessageList({
   busy,
   onCopy,
   onExport,
+  onExportCsv,
   onToggleCheck,
   onToggleAll,
   onEditEvent,
@@ -344,6 +346,7 @@ export default function MessageList({
                     onDelete={(eventId) => onDeleteEvent(message.id, eventId)}
                     onAdd={() => onAddEvent(message.id)}
                     onExport={() => void handleExport(message)}
+                    onExportCsv={() => onExportCsv(message)}
                     exporting={exportingId === message.id}
                     onCopyMarkdown={() => void handleCopy(message)}
                     copied={copiedId === message.id}

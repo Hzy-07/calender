@@ -34,6 +34,8 @@ export interface CalendarTableProps {
   onDelete: (eventId: string) => void;
   onAdd: () => void;
   onExport: () => void;
+  /** 导出评测 CSV（对接 eval/evaluate.py）；不传则按钮不出现 */
+  onExportCsv?: () => void;
   exporting?: boolean;
   onCopyMarkdown: () => void;
   copied?: boolean;
@@ -134,6 +136,7 @@ export default function CalendarTable({
   onDelete,
   onAdd,
   onExport,
+  onExportCsv,
   exporting = false,
   onCopyMarkdown,
   copied = false,
@@ -452,6 +455,17 @@ export default function CalendarTable({
                 "导出日历（.ics）"
               )}
             </button>
+            {onExportCsv ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={onExportCsv}
+                data-testid="export-csv"
+                title="导出本次解析结果为评测 CSV（列对齐 eval/evaluate.py）"
+              >
+                导出评测 CSV
+              </button>
+            ) : null}
           </>
         )}
         {onWriteToCalendar ? (
