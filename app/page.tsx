@@ -73,6 +73,12 @@ import DebugPanel from "@/components/DebugPanel";
 import Toast, { type ToastItem } from "@/components/Toast";
 import ImportGuideDialog from "@/components/ImportGuideDialog";
 import EvalExportDialog, { type EvalExportScope } from "@/components/EvalExportDialog";
+import NotificationInbox from "@/components/NotificationInbox";
+import {
+  fetchWinNotifications,
+  notificationText,
+  type WinNotification,
+} from "@/lib/win-notifications";
 import styles from "./page.module.css";
 
 const QUICK_EXAMPLES = [
@@ -130,6 +136,13 @@ export default function HomePage() {
   const [evalExportFor, setEvalExportFor] = useState<AssistantMessage | null>(null);
   /** 下次导出预填的 sample_id；导出后自动 +1 */
   const [evalNextSampleId, setEvalNextSampleId] = useState("S0001");
+  /** Windows 通知采集：本机桥里的通知列表 / 桥是否在线 / 收件箱开关 */
+  const [winNotifications, setWinNotifications] = useState<WinNotification[]>([]);
+  const [winBridgeUp, setWinBridgeUp] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
+  const [handledWinIds, setHandledWinIds] = useState<Set<string>>(() => new Set());
+  const seenWinIds = useRef<Set<string>>(new Set());
+  const winPrimed = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState<ToastItem | null>(null);
   const [debugEntries, setDebugEntries] = useState<DebugEntry[]>([]);
@@ -400,6 +413,60 @@ export default function HomePage() {
       setShowImportGuide(true);
     },
     [duplicatesByMessage, showToast],
+  );
+
+  /* ---------- Windows 通知（本机桥，3 秒轮询） ---------- */
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+
+    const tick = async (): Promise<void> => {
+      const items = await fetchWinNotifications();
+      if (!alive) return;
+      setWinBridgeUp(items !== null);
+      if (items) {
+        setWinNotifications(items);
+        if (!winPrimed.current) {
+          for (const item of items) seenWinIds.current.add(item.id);
+          winPrimed.current = true;
+        } else {
+          const fresh = items.filter((item) => !seenWinIds.current.has(item.id));
+          for (const item of fresh) seenWinIds.current.add(item.id);
+          if (fresh.length > 0) {
+            const first = fresh[0];
+            showToast(
+              `${first.app}：${first.title || first.body.slice(0, 24) || "新通知"}`,
+              "info",
+              fresh.length === 1 ? "解析" : `查看 ${fresh.length} 条`,
+              () => setShowInbox(true),
+            );
+          }
+        }
+      }
+      if (alive) timer = window.setTimeout(() => void tick(), 3000);
+    };
+
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [showToast]);
+
+  const handleParseNotification = useCallback(
+    (item: WinNotification) => {
+      const text = notificationText(item);
+      if (!text) return;
+      setHandledWinIds((prev) => new Set(prev).add(item.id));
+      setShowInbox(false);
+      setShowPreview(false);
+      void chat.sendMessage({
+        text,
+        images: [],
+        source: { type: "notification", originApp: item.app, capturedAt: item.at },
+      });
+    },
+    [chat],
   );
 
   const evalSessionSampleCount = useMemo(
@@ -817,6 +884,17 @@ export default function HomePage() {
                   : "读取系统日历"}
             </button>
           ) : null}
+          {winBridgeUp && !showPreview ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${styles.headerBtn}`}
+              data-testid="open-notifications"
+              title="Windows 通知收件箱：把消息通知直接解析成日程"
+              onClick={() => setShowInbox(true)}
+            >
+              通知 · {winNotifications.length}
+            </button>
+          ) : null}
           {!showPreview ? (
             <button
               type="button"
@@ -1053,6 +1131,23 @@ export default function HomePage() {
           defaultSampleId={evalNextSampleId}
           onClose={() => setEvalExportFor(null)}
           onConfirm={(options) => void handleConfirmExportCsv(options)}
+        />
+      )}
+
+      {showInbox && (
+        <NotificationInbox
+          open
+          bridgeUp={winBridgeUp}
+          items={winNotifications}
+          handledIds={handledWinIds}
+          onClose={() => setShowInbox(false)}
+          onParse={handleParseNotification}
+          onRefresh={() => {
+            void fetchWinNotifications().then((items) => {
+              setWinBridgeUp(items !== null);
+              if (items) setWinNotifications(items);
+            });
+          }}
         />
       )}
 

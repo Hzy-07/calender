@@ -1,0 +1,62 @@
+/**
+ * Windows 通知桥客户端。
+ *
+ * 桌面端没有浏览器的通知读取权限，所以由本机一个小服务（scripts/win/notify-bridge.mjs）
+ * 接收 PowerShell 采集到的系统通知，页面从这里取。桥只监听 127.0.0.1:3101。
+ */
+
+export const WIN_NOTIFY_BRIDGE = "http://127.0.0.1:3101";
+
+export interface WinNotification {
+  id: string;
+  /** 应用显示名，如 QQ / 微信 */
+  app: string;
+  appId: string;
+  title: string;
+  body: string;
+  /** 通知产生的时刻（毫秒），作为相对时间的锚点 */
+  at: number;
+}
+
+/** 把桥返回的任意 JSON 归一化成安全的结构；坏数据直接丢掉 */
+export function normalizeWinNotifications(payload: unknown): WinNotification[] {
+  if (!payload || typeof payload !== "object") return [];
+  const items = (payload as { items?: unknown }).items;
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+    .map((item) => ({
+      id: String(item.id ?? ""),
+      app: String(item.app ?? "未知应用"),
+      appId: String(item.appId ?? ""),
+      title: String(item.title ?? ""),
+      body: String(item.body ?? ""),
+      at: Number.isFinite(Number(item.at)) ? Number(item.at) : 0,
+    }))
+    .filter((item) => item.id.length > 0)
+    .sort((a, b) => b.at - a.at);
+}
+
+/** 通知的正文：标题 + 内容，供模型解析 */
+export function notificationText(item: WinNotification): string {
+  return [item.title, item.body].map((part) => part.trim()).filter(Boolean).join("\n");
+}
+
+/** 读桥；桥没启动 / 超时返回 null，调用方据此隐藏入口 */
+export async function fetchWinNotifications(timeoutMs = 1500): Promise<WinNotification[] | null> {
+  if (typeof fetch !== "function") return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(200, timeoutMs));
+  try {
+    const response = await fetch(`${WIN_NOTIFY_BRIDGE}/notifications`, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    return normalizeWinNotifications(await response.json());
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

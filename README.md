@@ -41,6 +41,17 @@ pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src
 - 前置：装 Node.js 20+（本机装在 `C:\Users\PC\tools\node`，脚本会自动把它加进 PATH）
 - 桌面快捷方式指向这个 bat，双击即可；找不到 Edge 时回退默认浏览器
 
+### Windows 通知采集（可选）
+
+桌面浏览器读不到系统通知，项目用本机小服务补上这条链路：
+
+双击 `启动通知采集.bat` → PowerShell 轮询通知中心（WinRT `UserNotificationListener`）→ 投递给 `http://127.0.0.1:3101` → 网页顶栏出现「通知 · N」→ 点开，选一条「解析成日程」。
+
+- 需要一次「通知访问」授权（设置 → 隐私和安全性 → 通知 → 允许应用访问通知；本机已授权）
+- 数据只在本机内存 + 页面里流转，不上传；关闭采集窗口即停止
+- 局限：只能拿到通知中心里**尚未被清理**的通知；用户清空通知中心后就取不到了
+- 相关脚本：`scripts/win/notify-bridge.mjs`（桥）、`scripts/win/notification-collector.ps1`（采集）、`scripts/win/probe-notifications.ps1`（权限自检）
+
 ## Android 壳（A1，可构建）
 
 ```powershell
