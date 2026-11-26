@@ -62,6 +62,7 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - 读系统日历查重（A2，2026-10-30）：壳里收到 `bootstrap` 且已授权时自动 `calendar.query`（前后 30 天）→ `parseCalendarContractRows` → 与 `.ics` 快照合成「已存在」视图，顶栏「系统日历 · N」按钮可手动重读；浏览器行为不变
 - 写系统日历（A3，2026-10-30）：壳里每张日程表多一个「写入系统日历」按钮，只写勾选条目（重复项默认未勾选），写后**回读核对**（`lib/native-insert.ts`），提示区分「全部通过 / 部分失败 / 回读没找到」
 - 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
+- 默认模型（2026-11-26）：首启向导预填 DeepSeek（`https://api.deepseek.com/v1` / `deepseek-chat`）。DeepSeek 没有视觉能力，**解析截图要换视觉模型**（通义 `qwen-vl-max`、小米 MiMo 等）——这条只在首次配置时生效，已经存在 localStorage 里的旧配置不受影响
 - 评测导出（2026-11-23）：表格工具栏新增「导出评测 CSV」，把解析结果拍平成 `eval/evaluate.py` 认的六列（`sample_id,title,start,end,all_day,location`）；支持「本次解析 / 本会话全部按顺序编号」，编号导出后自动 +1，时间按事件时区写成标注口径。评测链路不再是手工复制（见 [eval/README.md](./eval/README.md)）
 - 验证：单测 **251 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（读日历查重、内部冲突、剪贴板来源、日历预览三视图、事件详情 + 分屏编辑、Android 壳读系统日历查重 + 写后回读核对 + 通知注入）；生产构建 `/` 路由 60 kB、**First Load JS 163 kB**（2026-11-23 复测；10-26 基线 57.8 / 161），首屏约 390 ms
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节

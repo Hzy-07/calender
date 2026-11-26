@@ -290,7 +290,7 @@ export default function OnboardingWizard({
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              placeholder="https://api.xiaomimimo.com/v1"
+              placeholder="https://api.deepseek.com/v1"
               value={baseUrl}
               aria-invalid={errors.baseUrl ? true : undefined}
               aria-describedby={errors.baseUrl ? baseUrlErrId : `${uid}-base-url-hint`}

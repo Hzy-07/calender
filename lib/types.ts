@@ -176,10 +176,14 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  baseUrl: "https://api.xiaomimimo.com/v1",
+  /** 默认 DeepSeek（便宜、稳定）；换视觉模型时改这一栏即可 */
+  baseUrl: "https://api.deepseek.com/v1",
   apiKey: "",
-  /** 不预制模型名：由 GET {baseUrl}/models 拉取后选择，也允许手动填写 */
-  model: "",
+  /**
+   * 预填 DeepSeek 的通用对话模型。deepseek-chat 不支持图片：
+   * 要解析截图得在设置里换成视觉模型（qwen-vl-max / MiMo 等）。
+   */
+  model: "deepseek-chat",
   imageLongEdge: 768,
   nativeCalendarId: null,
 };
