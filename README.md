@@ -48,7 +48,8 @@ pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src
 双击 `启动通知采集.bat` → PowerShell 轮询通知中心（WinRT `UserNotificationListener`）→ 投递给 `http://127.0.0.1:3101` → 网页顶栏出现「通知 · N」→ 点开，选一条「解析成日程」。
 
 - 需要一次「通知访问」授权（设置 → 隐私和安全性 → 通知 → 允许应用访问通知；本机已授权）
-- 数据只在本机内存 + 页面里流转，不上传；关闭采集窗口即停止
+- 数据只在本机内存 + 页面里流转，不上传；关闭采集窗口即停止；桥重启会清空已采集的历史（内存态）
+- 桥只放行 `localhost` / `127.0.0.1` 来源的网页请求，其它站点一律 403 —— 防止任意网页读走通知或伪造投递
 - 局限：只能拿到通知中心里**尚未被清理**的通知；用户清空通知中心后就取不到了
 - 相关脚本：`scripts/win/notify-bridge.mjs`（桥）、`scripts/win/notification-collector.ps1`（采集）、`scripts/win/probe-notifications.ps1`（权限自检）
 
