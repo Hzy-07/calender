@@ -34,6 +34,13 @@ pnpm build        # 生产构建
 pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src/main/assets）
 ```
 
+### Windows 一键启动
+
+双击根目录的 `启动.bat`：起本地服务 → 等 3000 端口就绪 → 用 Edge 的**应用模式**打开一个无地址栏窗口（等价于桌面应用）。关闭控制台窗口即停止服务。
+
+- 前置：装 Node.js 20+（本机装在 `C:\Users\PC\tools\node`，脚本会自动把它加进 PATH）
+- 桌面快捷方式指向这个 bat，双击即可；找不到 Edge 时回退默认浏览器
+
 ## Android 壳（A1，可构建）
 
 ```powershell
