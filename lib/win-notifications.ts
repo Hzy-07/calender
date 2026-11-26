@@ -60,3 +60,14 @@ export async function fetchWinNotifications(timeoutMs = 1500): Promise<WinNotifi
     clearTimeout(timer);
   }
 }
+
+/**
+ * 粗判一条通知像不像日程：命中时间线索才自动解析，避免 QQ 闲聊/系统通知也烧 token。
+ * 只做本地正则，不上传、不调模型。
+ */
+const SCHEDULE_HINT =
+  /(\d{1,2}\s*[:：]\s*\d{2})|(\d{1,2}\s*月\s*\d{1,2}\s*[日号])|(周[一二三四五六日天])|(星期[一二三四五六日天])|(明天|后天|今天|今晚|明晚)|(截止|截至|deadline)|(\d{1,2}\s*[点时])/i;
+
+export function looksLikeSchedule(text: string): boolean {
+  return SCHEDULE_HINT.test((text ?? "").trim());
+}

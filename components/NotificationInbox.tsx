@@ -19,6 +19,9 @@ export interface NotificationInboxProps {
   items: WinNotification[];
   /** 已处理过的通知 id（点过解析的） */
   handledIds: ReadonlySet<string>;
+  /** 新通知命中时间线索时自动解析 */
+  autoParse: boolean;
+  onToggleAutoParse: (next: boolean) => void;
   onClose: () => void;
   onParse: (item: WinNotification) => void;
   onRefresh: () => void;
@@ -42,6 +45,8 @@ export default function NotificationInbox({
   bridgeUp,
   items,
   handledIds,
+  autoParse,
+  onToggleAutoParse,
   onClose,
   onParse,
   onRefresh,
@@ -97,6 +102,20 @@ export default function NotificationInbox({
             </button>
           </div>
         </header>
+
+        <label className={styles.autoRow}>
+          <input
+            type="checkbox"
+            checked={autoParse}
+            onChange={(event) => onToggleAutoParse(event.target.checked)}
+          />
+          <span>
+            自动解析新通知
+            <span className={styles.autoHint}>
+              只在正文命中时间线索（如「11月29日 23:59」「下周三」「截止」）时才调用模型
+            </span>
+          </span>
+        </label>
 
         {!bridgeUp ? (
           <div className={styles.empty}>

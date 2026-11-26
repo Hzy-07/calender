@@ -76,6 +76,7 @@ import EvalExportDialog, { type EvalExportScope } from "@/components/EvalExportD
 import NotificationInbox from "@/components/NotificationInbox";
 import {
   fetchWinNotifications,
+  looksLikeSchedule,
   notificationText,
   type WinNotification,
 } from "@/lib/win-notifications";
@@ -141,6 +142,8 @@ export default function HomePage() {
   const [winBridgeUp, setWinBridgeUp] = useState(false);
   const [showInbox, setShowInbox] = useState(false);
   const [handledWinIds, setHandledWinIds] = useState<Set<string>>(() => new Set());
+  /** 新通知命中时间线索时自动解析（默认开，可在收件箱里关掉） */
+  const [autoParse, setAutoParse] = useState(true);
   const seenWinIds = useRef<Set<string>>(new Set());
   const winPrimed = useRef(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -415,6 +418,36 @@ export default function HomePage() {
     [duplicatesByMessage, showToast],
   );
 
+  const autoParseRef = useRef(autoParse);
+  const chatBusyRef = useRef(false);
+  const parseNotificationRef = useRef<(item: WinNotification) => void>(() => {});
+
+  useEffect(() => {
+    autoParseRef.current = autoParse;
+  }, [autoParse]);
+
+  useEffect(() => {
+    chatBusyRef.current = chat.busy;
+  }, [chat.busy]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("calendar-agent:auto-parse-notifications");
+      if (saved !== null) setAutoParse(saved === "1");
+    } catch {
+      // 隐私模式下 localStorage 不可用：保持默认值
+    }
+  }, []);
+
+  const handleToggleAutoParse = useCallback((next: boolean) => {
+    setAutoParse(next);
+    try {
+      window.localStorage.setItem("calendar-agent:auto-parse-notifications", next ? "1" : "0");
+    } catch {
+      // 忽略
+    }
+  }, []);
+
   /* ---------- Windows 通知（本机桥，3 秒轮询） ---------- */
   useEffect(() => {
     let alive = true;
@@ -433,13 +466,22 @@ export default function HomePage() {
           const fresh = items.filter((item) => !seenWinIds.current.has(item.id));
           for (const item of fresh) seenWinIds.current.add(item.id);
           if (fresh.length > 0) {
-            const first = fresh[0];
-            showToast(
-              `${first.app}：${first.title || first.body.slice(0, 24) || "新通知"}`,
-              "info",
-              fresh.length === 1 ? "解析" : `查看 ${fresh.length} 条`,
-              () => setShowInbox(true),
-            );
+            const candidate =
+              autoParseRef.current && !chatBusyRef.current
+                ? fresh.find((item) => looksLikeSchedule(notificationText(item)))
+                : undefined;
+            if (candidate) {
+              parseNotificationRef.current(candidate);
+              showToast(`已自动解析 ${candidate.app} 的通知`, "success");
+            } else {
+              const first = fresh[0];
+              showToast(
+                `${first.app}：${first.title || first.body.slice(0, 24) || "新通知"}`,
+                "info",
+                fresh.length === 1 ? "解析" : `查看 ${fresh.length} 条`,
+                () => setShowInbox(true),
+              );
+            }
           }
         }
       }
@@ -468,6 +510,10 @@ export default function HomePage() {
     },
     [chat],
   );
+
+  useEffect(() => {
+    parseNotificationRef.current = handleParseNotification;
+  }, [handleParseNotification]);
 
   const evalSessionSampleCount = useMemo(
     () =>
@@ -1140,6 +1186,8 @@ export default function HomePage() {
           bridgeUp={winBridgeUp}
           items={winNotifications}
           handledIds={handledWinIds}
+          autoParse={autoParse}
+          onToggleAutoParse={handleToggleAutoParse}
           onClose={() => setShowInbox(false)}
           onParse={handleParseNotification}
           onRefresh={() => {

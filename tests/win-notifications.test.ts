@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   fetchWinNotifications,
+  looksLikeSchedule,
   normalizeWinNotifications,
   notificationText,
   WIN_NOTIFY_BRIDGE,
@@ -73,5 +74,22 @@ describe("fetchWinNotifications", () => {
   it("连不上时返回 null（node 环境 fetch 会失败）", async () => {
     const result = await fetchWinNotifications(300);
     expect(result === null || Array.isArray(result)).toBe(true);
+  });
+});
+
+describe("looksLikeSchedule", () => {
+  it("命中常见时间线索", () => {
+    expect(looksLikeSchedule("截止时间：11月29日 23:59")).toBe(true);
+    expect(looksLikeSchedule("下周三下午 3 点开会")).toBe(true);
+    expect(looksLikeSchedule("明天上午 9:30 面试")).toBe(true);
+    expect(looksLikeSchedule("周五前交报告")).toBe(true);
+    expect(looksLikeSchedule("deadline 12/01")).toBe(true);
+  });
+
+  it("闲聊和系统通知不命中", () => {
+    expect(looksLikeSchedule("哈哈哈哈")).toBe(false);
+    expect(looksLikeSchedule("云端禁止使用此项目名称。")).toBe(false);
+    expect(looksLikeSchedule("任务已完成")).toBe(false);
+    expect(looksLikeSchedule("")).toBe(false);
   });
 });
