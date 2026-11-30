@@ -99,4 +99,5 @@ android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
 - 日历预览（2026-10-30，Web + 壳共用）：顶栏「日历」进入月 / 3 日 / 日三种视图（对齐 Google 日历版式：月网格 6×7 + 日程 chip + 「还有 N 项」、时间轴带全天行与红色「现在」线、`‹ 今天 ›` 翻页、视图分段切换）；数据 = 本次会话解析结果（蓝）+ 系统日历（绿）+ `.ics` 快照（橙），纯逻辑在 `lib/calendar-grid.ts`（见 [docs/calendar-preview.md](./docs/calendar-preview.md)）
 - 事件详情 → 分屏编辑（2026-10-30）：点预览里的日程 chip / 时间块弹详情卡片（时间、地点、来源）；「在对话中编辑」切成**上半日历 / 下半对话**，引用条显示当前编辑的事件，输入框预填 `修改这个事件：「标题」，<时间>，地点：X。改成：`，补完「改成…」发送即可让模型改期/改地点（见 [docs/calendar-preview.md](./docs/calendar-preview.md) §4.1）
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
+- 已知限制（2026-11-30）：**改期不会替换旧日程**——「今晚 8 点开会」后再发「改到 7 点」，两条会同时留在日历里（查重容差 5 分钟，且只和系统日历/.ics 快照比对），需要手动删掉旧条目；`tests/reschedule.test.ts` 锁定了当前行为
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）
