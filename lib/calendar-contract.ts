@@ -93,10 +93,13 @@ function isoWithOffset(ms: number, timeZone: string): string {
   );
 }
 
-/** 毫秒时间戳按本地日期渲染成 YYYY-MM-DD（全天事件） */
-function localDateString(ms: number): string {
-  const date = new Date(ms);
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+/**
+ * 毫秒时间戳按「事件时区」渲染成 YYYY-MM-DD（全天事件）。
+ * 不能用机器本地时区：设备时区与事件时区不一致时（跨时区、CI 跑 UTC）会整体差一天。
+ */
+function localDateString(ms: number, timeZone: string): string {
+  const parts = zonedParts(new Date(ms), timeZone);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
 }
 
 /**
@@ -122,14 +125,27 @@ function parseMoment(
       const ms = Number(trimmed) * (trimmed.length <= 10 ? 1000 : 1);
       return { iso: isoWithOffset(ms, timeZone), dateOnly: false };
     }
+    // 带时区（Z / ±HH:MM）的原样保留
+    if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+      const parsed = new Date(trimmed);
+      return Number.isNaN(parsed.getTime()) ? null : { iso: trimmed, dateOnly: false };
+    }
+    // 无时区的墙钟字符串（"2026-11-04T14:00:00" / "2026-11-04 14:00"）按事件时区解释，
+    // 不能用 new Date()：那会按机器本地时区解析，设备/CI 时区不同就整体偏几小时。
+    const wall = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+    if (wall) {
+      const [, y, mo, d, h, mi, sec = "00"] = wall;
+      const base = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec));
+      let ms = base;
+      // 两次迭代足以收敛（含夏令时切换日）
+      for (let i = 0; i < 2; i += 1) {
+        ms = base - timeZoneOffsetMinutes(new Date(ms), timeZone) * 60_000;
+      }
+      return { iso: isoWithOffset(ms, timeZone), dateOnly: false };
+    }
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) return null;
-    // 无时区信息的墙钟字符串（"2026-11-04T14:00:00"）按事件时区解释
-    const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-    return {
-      iso: hasZone ? trimmed : isoWithOffset(parsed.getTime(), timeZone),
-      dateOnly: false,
-    };
+    return { iso: isoWithOffset(parsed.getTime(), timeZone), dateOnly: false };
   }
   return null;
 }
@@ -196,7 +212,7 @@ export function parseCalendarContractRows(
     if (allDay && !start.dateOnly) {
       // 全天事件统一成 YYYY-MM-DD（Android 给的是当地零点的毫秒时间戳）
       const ms = Date.parse(startAt);
-      startAt = Number.isNaN(ms) ? startAt : localDateString(ms);
+      startAt = Number.isNaN(ms) ? startAt : localDateString(ms, timeZone);
     }
 
     const end = parseMoment(pick(raw, END_KEYS), timeZone);
@@ -205,7 +221,7 @@ export function parseCalendarContractRows(
       endAt = allDay
         ? end.dateOnly
           ? end.iso
-          : localDateString(Date.parse(end.iso))
+          : localDateString(Date.parse(end.iso), timeZone)
         : end.iso;
       if (!allDay && endAt && startAt && Date.parse(endAt) <= Date.parse(startAt)) {
         endAt = null;

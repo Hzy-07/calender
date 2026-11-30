@@ -106,6 +106,14 @@ describe("parseCalendarContractRows：正常行", () => {
     expect(result.events[0].startAt).toBe("2026-11-05T09:30:00+08:00");
   });
 
+  it("墙钟字符串在非本地时区也按事件时区解释（回归：CI 跑 UTC 时曾差 8 小时）", () => {
+    const result = parseCalendarContractRows(
+      [{ uid: "1", title: "纽约会议", startAt: "2026-11-05 09:30" }],
+      { fallbackTimeZone: "America/New_York" },
+    );
+    expect(result.events[0].startAt).toBe("2026-11-05T09:30:00-05:00");
+  });
+
   it("纯数字字符串时间戳（13 位毫秒）", () => {
     const result = parseCalendarContractRows(
       [{ uid: "1", title: "会议", startAt: String(MS_20261104_1400) }],
@@ -152,6 +160,23 @@ describe("parseCalendarContractRows：全天事件", () => {
       endAt: "2026-11-06",
       allDay: true,
     });
+  });
+
+  it("全天事件按事件时区取日期（回归：机器时区不同不能差一天）", () => {
+    // 2026-11-05 00:00 America/New_York = 04:00Z
+    const result = parseCalendarContractRows(
+      [
+        {
+          uid: "301",
+          title: "纽约假日",
+          DTSTART: Date.UTC(2026, 10, 5, 5, 0, 0),
+          ALL_DAY: 1,
+          EVENT_TIMEZONE: "America/New_York",
+        },
+      ],
+      { fallbackTimeZone: TZ },
+    );
+    expect(result.events[0]).toMatchObject({ startAt: "2026-11-05", allDay: true });
   });
 
   it("只给日期没标 allDay → 按全天处理 + warning", () => {
