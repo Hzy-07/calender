@@ -88,7 +88,7 @@ android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
 - 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
 - 默认模型（2026-11-26）：首启向导预填 DeepSeek（`https://api.deepseek.com/v1` / `deepseek-chat`）。DeepSeek 没有视觉能力，**解析截图要换视觉模型**（通义 `qwen-vl-max`、小米 MiMo 等）——这条只在首次配置时生效，已经存在 localStorage 里的旧配置不受影响
 - 评测导出（2026-11-23）：表格工具栏新增「导出评测 CSV」，把解析结果拍平成 `eval/evaluate.py` 认的六列（`sample_id,title,start,end,all_day,location`）；支持「本次解析 / 本会话全部按顺序编号」，编号导出后自动 +1，时间按事件时区写成标注口径。评测链路不再是手工复制（见 [eval/README.md](./eval/README.md)）
-- 评测基线（2026-11-30）：`deepseek-chat` 跑完 15 条 dev 样本——召回 91.7%、误添加 0%、开始时间 90.9%；**标题正确率仅 45.5%**，是下一个要攻的点（见 eval/runs/20261130/report.md）
+- 评测基线（2026-11-30）：`deepseek-chat` 跑完 15 条 dev 样本——召回 91.7%、误添加 0%、开始时间 90.9%；标题规则迭代后**标题正确率 45.5% → 81.8%**，剩余 3 条是标注与原文不一致（见 eval/README.md）
 - 通知桥加固（2026-11-30）：历史落盘 + SSE 实时推送；采集不再依赖 3 秒轮询，窗口最小化也能即时解析
 - 构建隔离（2026-11-30）：`npm run dev` 用 `.next-dev`，`build` / `build:webview` 用 `.next`，构建不再覆盖 dev 缓存（此前每次构建后 dev 都会 500，需要重启）
 - 验证：单测 **261 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（2026-10-26 基线，需本机 Chrome，之后未复跑）；生产构建 `/` 路由 62.8 kB、**First Load JS 166 kB**（2026-11-30 复测；10-26 基线 57.8 / 161），首屏约 390 ms
