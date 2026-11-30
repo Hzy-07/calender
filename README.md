@@ -51,10 +51,11 @@ pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src
 双击 `启动通知采集.bat` → PowerShell 轮询通知中心（WinRT `UserNotificationListener`）→ 投递给 `http://127.0.0.1:3101` → 网页顶栏出现「通知 · N」→ 点开，选一条「解析成日程」。
 
 - 需要一次「通知访问」授权（设置 → 隐私和安全性 → 通知 → 允许应用访问通知；本机已授权）
-- 数据只在本机内存 + 页面里流转，不上传；关闭采集窗口即停止；桥重启会清空已采集的历史（内存态）
+- 数据只在本机流转，不上传；通知历史落盘到 `.notify-history.json`（gitignore），**桥重启不丢**；关闭采集窗口即停止采集
+- 页面通过 SSE（`GET /events`）实时接收，窗口切到后台/最小化也能立刻收到并自动解析——不再受浏览器定时器节流影响；SSE 不可用时退回 10 秒轮询
 - 桥只放行 `localhost` / `127.0.0.1` 来源的网页请求，其它站点一律 403 —— 防止任意网页读走通知或伪造投递
 - 局限：只能拿到通知中心里**尚未被清理**的通知；用户清空通知中心后就取不到了
-- 相关脚本：`scripts/win/notify-bridge.mjs`（桥）、`scripts/win/notification-collector.ps1`（采集）、`scripts/win/probe-notifications.ps1`（权限自检）
+- 相关脚本：`scripts/win/notify-bridge.mjs`（桥 + SSE + 落盘）、`scripts/win/notification-collector.ps1`（采集）、`scripts/win/probe-notifications.ps1`（权限自检）
 
 ## Android 壳（A1，可构建）
 
@@ -86,6 +87,7 @@ android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
 - 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
 - 默认模型（2026-11-26）：首启向导预填 DeepSeek（`https://api.deepseek.com/v1` / `deepseek-chat`）。DeepSeek 没有视觉能力，**解析截图要换视觉模型**（通义 `qwen-vl-max`、小米 MiMo 等）——这条只在首次配置时生效，已经存在 localStorage 里的旧配置不受影响
 - 评测导出（2026-11-23）：表格工具栏新增「导出评测 CSV」，把解析结果拍平成 `eval/evaluate.py` 认的六列（`sample_id,title,start,end,all_day,location`）；支持「本次解析 / 本会话全部按顺序编号」，编号导出后自动 +1，时间按事件时区写成标注口径。评测链路不再是手工复制（见 [eval/README.md](./eval/README.md)）
+- 通知桥加固（2026-11-30）：历史落盘 + SSE 实时推送；采集不再依赖 3 秒轮询，窗口最小化也能即时解析
 - 构建隔离（2026-11-30）：`npm run dev` 用 `.next-dev`，`build` / `build:webview` 用 `.next`，构建不再覆盖 dev 缓存（此前每次构建后 dev 都会 500，需要重启）
 - 验证：单测 **261 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（2026-10-26 基线，需本机 Chrome，之后未复跑）；生产构建 `/` 路由 62.8 kB、**First Load JS 166 kB**（2026-11-30 复测；10-26 基线 57.8 / 161），首屏约 390 ms
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节

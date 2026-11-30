@@ -18,3 +18,5 @@ next-env.d.ts
 
 # E2E artifacts（截图/下载可重新生成）
 e2e/artifacts/
+# Windows 通知桥的落盘历史（本机数据，不提交）
+.notify-history.json

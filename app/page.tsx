@@ -78,6 +78,7 @@ import {
   fetchWinNotifications,
   looksLikeSchedule,
   notificationText,
+  openWinNotificationStream,
   type WinNotification,
 } from "@/lib/win-notifications";
 import styles from "./page.module.css";
@@ -448,50 +449,80 @@ export default function HomePage() {
     }
   }, []);
 
-  /* ---------- Windows 通知（本机桥，3 秒轮询） ---------- */
+  /* ---------- Windows 通知（本机桥：SSE 优先，轮询兜底） ---------- */
   useEffect(() => {
     let alive = true;
-    let timer = 0;
+    let pollTimer = 0;
 
-    const tick = async (): Promise<void> => {
-      const items = await fetchWinNotifications();
-      if (!alive) return;
-      setWinBridgeUp(items !== null);
-      if (items) {
-        setWinNotifications(items);
-        if (!winPrimed.current) {
-          for (const item of items) seenWinIds.current.add(item.id);
-          winPrimed.current = true;
-        } else {
-          const fresh = items.filter((item) => !seenWinIds.current.has(item.id));
-          for (const item of fresh) seenWinIds.current.add(item.id);
-          if (fresh.length > 0) {
-            const candidate =
-              autoParseRef.current && !chatBusyRef.current
-                ? fresh.find((item) => looksLikeSchedule(notificationText(item)))
-                : undefined;
-            if (candidate) {
-              parseNotificationRef.current(candidate);
-              showToast(`已自动解析 ${candidate.app} 的通知`, "success");
-            } else {
-              const first = fresh[0];
-              showToast(
-                `${first.app}：${first.title || first.body.slice(0, 24) || "新通知"}`,
-                "info",
-                fresh.length === 1 ? "解析" : `查看 ${fresh.length} 条`,
-                () => setShowInbox(true),
-              );
-            }
-          }
-        }
+    const apply = (items: WinNotification[]): void => {
+      setWinBridgeUp(true);
+      setWinNotifications(items);
+      if (!winPrimed.current) {
+        for (const item of items) seenWinIds.current.add(item.id);
+        winPrimed.current = true;
+        return;
       }
-      if (alive) timer = window.setTimeout(() => void tick(), 3000);
+      const fresh = items.filter((item) => !seenWinIds.current.has(item.id));
+      for (const item of fresh) seenWinIds.current.add(item.id);
+      if (fresh.length === 0) return;
+
+      const candidate =
+        autoParseRef.current && !chatBusyRef.current
+          ? fresh.find((item) => looksLikeSchedule(notificationText(item)))
+          : undefined;
+      if (candidate) {
+        parseNotificationRef.current(candidate);
+        showToast(`已自动解析 ${candidate.app} 的通知`, "success");
+        return;
+      }
+      const first = fresh[0];
+      showToast(
+        `${first.app}：${first.title || first.body.slice(0, 24) || "新通知"}`,
+        "info",
+        fresh.length === 1 ? "解析" : `查看 ${fresh.length} 条`,
+        () => setShowInbox(true),
+      );
     };
 
-    void tick();
+    const refresh = async (): Promise<void> => {
+      const items = await fetchWinNotifications();
+      if (!alive) return;
+      if (items === null) {
+        setWinBridgeUp(false);
+        return;
+      }
+      apply(items);
+    };
+
+    void refresh();
+
+    // 实时通道：窗口最小化也能收到
+    const stopStream = openWinNotificationStream(
+      (items) => {
+        if (alive) apply(items);
+      },
+      (connected) => {
+        if (!alive) return;
+        if (connected) setWinBridgeUp(true);
+        else void refresh();
+      },
+    );
+
+    // 兜底：SSE 不可用/断线时，可见状态下每 10 秒补一次
+    pollTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 10_000);
+
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      stopStream();
+      window.clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [showToast]);
 

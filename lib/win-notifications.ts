@@ -71,3 +71,31 @@ const SCHEDULE_HINT =
 export function looksLikeSchedule(text: string): boolean {
   return SCHEDULE_HINT.test((text ?? "").trim());
 }
+
+/**
+ * 订阅桥的 SSE 流。窗口切到后台/最小化时浏览器会节流定时器，但网络事件不受影响，
+ * 所以「通知到了自动解析」不会因为切走窗口而延迟。
+ * 浏览器不支持 EventSource 时返回空清理函数，由调用方降级成轮询。
+ */
+export function openWinNotificationStream(
+  onItems: (items: WinNotification[]) => void,
+  onStatus: (connected: boolean) => void,
+): () => void {
+  if (typeof EventSource === "undefined") return () => {};
+  let source: EventSource;
+  try {
+    source = new EventSource(`${WIN_NOTIFY_BRIDGE}/events`);
+  } catch {
+    return () => {};
+  }
+  source.onopen = () => onStatus(true);
+  source.onmessage = (event) => {
+    try {
+      onItems(normalizeWinNotifications(JSON.parse(event.data)));
+    } catch {
+      // 坏帧直接忽略，下一帧会带完整快照
+    }
+  };
+  source.onerror = () => onStatus(false); // EventSource 自带重连（retry: 3000）
+  return () => source.close();
+}
