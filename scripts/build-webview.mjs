@@ -16,6 +16,7 @@
  *   （见 android/.../MainActivity.kt 的 BASE_URL）
  */
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,12 +28,12 @@ const assetsDir = path.join(root, "android", "app", "src", "main", "assets");
 
 const TEXT_EXT = new Set([".html", ".js", ".css", ".txt", ".json", ".map", ".xml"]);
 
-function run(command, args, env) {
+function run(command, args, env, options = {}) {
   const result = spawnSync(command, args, {
     cwd: root,
     stdio: "inherit",
     env: { ...process.env, ...env },
-    shell: process.platform === "win32",
+    shell: options.shell ?? process.platform === "win32",
   });
   if (result.status !== 0) {
     console.error(`[build-webview] 命令失败：${command} ${args.join(" ")}`);
@@ -98,7 +99,9 @@ function countUnderscoreDirs(dir) {
 
 console.log("[build-webview] 1/4 静态导出 Web demo …");
 fs.rmSync(outDir, { recursive: true, force: true });
-run("npx", ["next", "build"], { NEXT_STATIC_EXPORT: "1" });
+const require = createRequire(import.meta.url);
+const nextBin = require.resolve("next/dist/bin/next");
+run(process.execPath, [nextBin, "build"], { NEXT_STATIC_EXPORT: "1" }, { shell: false });
 
 if (!fs.existsSync(path.join(outDir, "index.html"))) {
   console.error("[build-webview] 没找到 out/index.html，静态导出可能失败");

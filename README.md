@@ -59,17 +59,17 @@ pnpm build:webview  # 静态导出并塞进 Android 壳 assets（android/app/src
 ## Android 壳（A1，可构建）
 
 ```powershell
-# 前置：JDK 21（AGP 8.x 不兼容 JDK 25）、Android SDK、Gradle 代理见 docs/android-m1-plan.md §2
-$env:JAVA_HOME = "$env:USERPROFILE\tools\jdk-21.0.13"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-node scripts/build-webview.mjs      # Web 产物 → android/app/src/main/assets（先跑这一步）
-node scripts/verify-webview-assets.mjs   # 可选：用 Chrome 验证改名后的静态产物能加载、无 404
-cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
+# 前置：JDK 21（AGP 8.x 不兼容 JDK 25）+ Android SDK；Gradle 依赖可走镜像，见 docs/android-m1-plan.md §2
+node scripts/build-webview.mjs   # Web 产物 → android/app/src/main/assets（首次必须）
+android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk（≈2.3 MB）
 ```
+
+本机已验证的工具链（2026-11-30）：JDK 21 在 `%USERPROFILE%\tools\jdk-21`、SDK 在 `D:\Android\sdk`（platform-tools / platform-35 / build-tools 35 / emulator / `system-images;android-35;google_apis;x86_64`）。
 
 - `android/`：WebView 壳（`MainActivity.kt` + `CalendarStore.kt`），解析与查重仍走 Web 层，原生只做权限、`CalendarContract` 读写和「系统分享 → 文本注入」
 - 实现细节、构建命令与三个必知坑（`const val` 不能是 Array、AGP 丢弃下划线开头目录、Gradle 不读系统代理）见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.1
-- 当前 `assembleDebug` 通过、APK ≈2.4 MB 且 21 个 Web assets 全部打进包；设备联调用 `scripts/android-device-smoke.mjs`（WebView CDP + Playwright），桥排查用 `scripts/android-diag-bridge.mjs snapshot`
+- 当前 `assembleDebug` 通过、APK ≈2.3 MB 且 Web assets 全部打进包；AVD `CalendarAgent`（Android 15 / API 35、WHPX 加速）实测可安装并跑通首启向导，模拟器带 `CalendarProvider`，壳内「写入系统日历」能真实落库；设备联调用 `scripts/android-device-smoke.mjs`（WebView CDP + Playwright），桥排查用 `scripts/android-diag-bridge.mjs snapshot`
 
 首次打开会走「配置 Key」向导：填 OpenAI 兼容的 Base URL / API Key / 模型名即可；不配置也能用内置示例表格走通界面。
 
@@ -86,7 +86,8 @@ cd android; .\gradlew.bat assembleDebug   # → app/build/outputs/apk/debug/app-
 - 剪贴板与通知（A4，2026-10-30）：壳里「读剪贴板」走原生 `clipboard.read`；`NotificationRelay`（`NotificationListenerService`）把通知文字推给 Web 层并标来源「通知 · 包名」——**只做内测/侧载版**，商店版不带通知监听入口
 - 默认模型（2026-11-26）：首启向导预填 DeepSeek（`https://api.deepseek.com/v1` / `deepseek-chat`）。DeepSeek 没有视觉能力，**解析截图要换视觉模型**（通义 `qwen-vl-max`、小米 MiMo 等）——这条只在首次配置时生效，已经存在 localStorage 里的旧配置不受影响
 - 评测导出（2026-11-23）：表格工具栏新增「导出评测 CSV」，把解析结果拍平成 `eval/evaluate.py` 认的六列（`sample_id,title,start,end,all_day,location`）；支持「本次解析 / 本会话全部按顺序编号」，编号导出后自动 +1，时间按事件时区写成标注口径。评测链路不再是手工复制（见 [eval/README.md](./eval/README.md)）
-- 验证：单测 **251 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（读日历查重、内部冲突、剪贴板来源、日历预览三视图、事件详情 + 分屏编辑、Android 壳读系统日历查重 + 写后回读核对 + 通知注入）；生产构建 `/` 路由 60 kB、**First Load JS 163 kB**（2026-11-23 复测；10-26 基线 57.8 / 161），首屏约 390 ms
+- 构建隔离（2026-11-30）：`npm run dev` 用 `.next-dev`，`build` / `build:webview` 用 `.next`，构建不再覆盖 dev 缓存（此前每次构建后 dev 都会 500，需要重启）
+- 验证：单测 **261 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（2026-10-26 基线，需本机 Chrome，之后未复跑）；生产构建 `/` 路由 62.8 kB、**First Load JS 166 kB**（2026-11-30 复测；10-26 基线 57.8 / 161），首屏约 390 ms
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 无账号设备可写（A5，2026-10-30）：设备上没有可写日历时自动创建 `ACCOUNT_TYPE_LOCAL` 本地日历「日程 Agent」（桥接口 `calendar.ensure`，见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.6），**不需要 Google 账号、不需要 GMS、不联网**；已在未登录任何账号的 API 37 模拟器上跑通「写 2 条 → 回读核对通过 → 重复添加判「已存在」且默认不勾选」
 - 可选写入目标日历（A6，2026-10-30）：设置新增「写入日历 → 目标日历」下拉（`calendar.list` 桥），可选「自动」或任意可写日历并记住选择；选具体日历后写入不再走自动建日历逻辑（见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.7）
