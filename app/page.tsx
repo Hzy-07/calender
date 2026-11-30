@@ -58,7 +58,8 @@ import {
   previewEventsFromParsed,
   type PreviewEvent,
 } from "@/lib/calendar-grid";
-import { findDuplicates, findInternalConflicts } from "@/lib/dedupe";
+import { findConflictsWithPrior, findDuplicates, findInternalConflicts } from "@/lib/dedupe";
+import { findSupersededByMessage } from "@/lib/reschedule";
 import { messageToCopyText } from "@/lib/markdown";
 import { useChat } from "@/lib/use-chat";
 import Sidebar from "@/components/Sidebar";
@@ -326,34 +327,73 @@ export default function HomePage() {
     return map;
   }, [chat.activeSession, existingEvents]);
 
-  /* ---------- 内部冲突：本次解析结果里互相时间重叠 ---------- */
+  /* ---------- 时间冲突：同一条消息内部 + 与更早消息交叉 ---------- */
   const conflictsByMessage = useMemo(() => {
     const map: Record<string, Record<string, string>> = {};
     const messages = chat.activeSession?.messages ?? [];
+    /** 更早消息里、没被判重复的事件 */
+    const prior: ParsedEvent[] = [];
+
     for (const message of messages) {
-      if (message.role !== "assistant" || !message.events || message.events.length < 2) {
-        continue;
-      }
+      if (message.role !== "assistant" || !message.events) continue;
       const duplicates = duplicatesByMessage[message.id] ?? {};
       const candidates = message.events.filter((event) => !duplicates[event.id]);
-      if (candidates.length < 2) continue;
-      const pairs = findInternalConflicts(candidates, { minOverlapMinutes: 1 });
-      if (pairs.length === 0) continue;
-      const byId = new Map(candidates.map((event) => [event.id, event]));
       const record: Record<string, string> = {};
-      for (const pair of pairs) {
-        const a = byId.get(pair.aId);
-        const b = byId.get(pair.bId);
-        if (!a || !b) continue;
-        const labelA = a.title || "未命名日程";
-        const labelB = b.title || "未命名日程";
-        record[pair.aId] = `与「${labelB}」时间重叠 ${pair.overlapMinutes} 分钟`;
-        record[pair.bId] = `与「${labelA}」时间重叠 ${pair.overlapMinutes} 分钟`;
+
+      // 1) 同一条消息内部的重叠
+      if (candidates.length >= 2) {
+        const pairs = findInternalConflicts(candidates, { minOverlapMinutes: 1 });
+        const byId = new Map(candidates.map((event) => [event.id, event]));
+        for (const pair of pairs) {
+          const a = byId.get(pair.aId);
+          const b = byId.get(pair.bId);
+          if (!a || !b) continue;
+          record[pair.aId] = `与「${b.title || "未命名日程"}」时间重叠 ${pair.overlapMinutes} 分钟`;
+          record[pair.bId] = `与「${a.title || "未命名日程"}」时间重叠 ${pair.overlapMinutes} 分钟`;
+        }
       }
+
+      // 2) 与更早消息里的日程重叠（KI-3：跨消息也要提示）
+      if (prior.length > 0 && candidates.length > 0) {
+        const hits = findConflictsWithPrior(candidates, prior, { minOverlapMinutes: 1 });
+        for (const hit of hits) {
+          if (!record[hit.eventId]) {
+            record[hit.eventId] = `与「${hit.otherTitle}」时间重叠 ${hit.overlapMinutes} 分钟`;
+          }
+        }
+      }
+
       if (Object.keys(record).length > 0) map[message.id] = record;
+      prior.push(...candidates);
     }
     return map;
   }, [chat.activeSession, duplicatesByMessage]);
+
+  /* ---------- 改期：后一条消息覆盖更早的同名日程（KI-1） ---------- */
+  const supersededByMessage = useMemo(
+    () => findSupersededByMessage(chat.activeSession?.messages ?? []),
+    [chat.activeSession],
+  );
+
+  /** 每个事件只自动取消勾选一次：用户手动重新勾选后不再强制覆盖 */
+  const supersededHandledRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const messages = chat.activeSession?.messages ?? [];
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      const record = supersededByMessage[message.id];
+      if (!record) continue;
+      const current = message.checkedIds ?? [];
+      let next = current;
+      for (const id of Object.keys(record)) {
+        const key = `${message.id}:${id}`;
+        if (supersededHandledRef.current.has(key)) continue;
+        supersededHandledRef.current.add(key);
+        next = next.filter((value) => value !== id);
+      }
+      if (next.length !== current.length) chat.setCheckedIds(message.id, next);
+    }
+  }, [chat, supersededByMessage]);
 
   /* 发现重复后自动取消勾选：避免把已存在的日程再导出/写入一次 */
   useEffect(() => {
@@ -422,6 +462,9 @@ export default function HomePage() {
   const autoParseRef = useRef(autoParse);
   const chatBusyRef = useRef(false);
   const parseNotificationRef = useRef<(item: WinNotification) => void>(() => {});
+  /** 自动解析队列：同一批到达多条通知时依次处理，不并发 */
+  const autoParseQueueRef = useRef<WinNotification[]>([]);
+  const autoParseInflightRef = useRef(false);
 
   useEffect(() => {
     autoParseRef.current = autoParse;
@@ -442,12 +485,36 @@ export default function HomePage() {
 
   const handleToggleAutoParse = useCallback((next: boolean) => {
     setAutoParse(next);
+    if (!next) autoParseQueueRef.current = [];
     try {
       window.localStorage.setItem("calendar-agent:auto-parse-notifications", next ? "1" : "0");
     } catch {
       // 忽略
     }
   }, []);
+
+  /** 从队列里取一条自动解析；一次只发一条，等 busy 回落再取下一条 */
+  const pumpAutoParse = useCallback(() => {
+    if (!autoParseRef.current) {
+      autoParseQueueRef.current = [];
+      return;
+    }
+    if (autoParseInflightRef.current || chatBusyRef.current) return;
+    const next = autoParseQueueRef.current.shift();
+    if (!next) return;
+    autoParseInflightRef.current = true;
+    parseNotificationRef.current(next);
+    // 兜底：万一这次发送被吞掉（busy 判断错位），10 秒后允许继续
+    window.setTimeout(() => {
+      if (!chatBusyRef.current) autoParseInflightRef.current = false;
+    }, 10_000);
+  }, []);
+
+  useEffect(() => {
+    if (chat.busy) return;
+    autoParseInflightRef.current = false;
+    pumpAutoParse();
+  }, [chat.busy, pumpAutoParse]);
 
   /* ---------- Windows 通知（本机桥：SSE 优先，轮询兜底） ---------- */
   useEffect(() => {
@@ -466,14 +533,19 @@ export default function HomePage() {
       for (const item of fresh) seenWinIds.current.add(item.id);
       if (fresh.length === 0) return;
 
-      const candidate =
-        autoParseRef.current && !chatBusyRef.current
-          ? fresh.find((item) => looksLikeSchedule(notificationText(item)))
-          : undefined;
-      if (candidate) {
-        parseNotificationRef.current(candidate);
-        showToast(`已自动解析 ${candidate.app} 的通知`, "success");
-        return;
+      if (autoParseRef.current) {
+        const candidates = fresh.filter((item) => looksLikeSchedule(notificationText(item)));
+        if (candidates.length > 0) {
+          autoParseQueueRef.current.push(...candidates);
+          pumpAutoParse();
+          showToast(
+            candidates.length === 1
+              ? `已自动解析 ${candidates[0].app} 的通知`
+              : `已排队自动解析 ${candidates.length} 条通知`,
+            "success",
+          );
+          return;
+        }
       }
       const first = fresh[0];
       showToast(
@@ -524,7 +596,7 @@ export default function HomePage() {
       window.clearInterval(pollTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [showToast]);
+  }, [showToast, pumpAutoParse]);
 
   const handleParseNotification = useCallback(
     (item: WinNotification) => {
@@ -1113,6 +1185,7 @@ export default function HomePage() {
               onOpenSettings={() => setShowSettings(true)}
               duplicatesByMessage={duplicatesByMessage}
               conflictsByMessage={conflictsByMessage}
+              supersededByMessage={supersededByMessage}
               onWriteToCalendar={nativeShell ? handleWriteNative : undefined}
               writingMessageId={writingMessageId}
             />

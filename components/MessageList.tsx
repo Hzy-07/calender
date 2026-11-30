@@ -36,6 +36,8 @@ interface MessageListProps {
   onOpenSettings: () => void;
   /** 读日历后的重复映射：messageId → (eventId → 已存在事件) */
   duplicatesByMessage?: Record<string, Record<string, DuplicateRef>>;
+  /** 已被后续「改期」消息覆盖的旧日程：messageId → (eventId → 新日程信息) */
+  supersededByMessage?: Record<string, Record<string, { title: string; newStartAt: string }>>;
   /** 内部时间重叠：messageId → (eventId → 人话描述) */
   conflictsByMessage?: Record<string, Record<string, string>>;
   /** Android 壳里把勾选日程直接写入系统日历（浏览器里不传，按钮不出现） */
@@ -203,6 +205,7 @@ export default function MessageList({
   onCancel,
   onOpenSettings,
   duplicatesByMessage,
+  supersededByMessage,
   conflictsByMessage,
   onWriteToCalendar,
   writingMessageId = null,
@@ -351,6 +354,7 @@ export default function MessageList({
                     onCopyMarkdown={() => void handleCopy(message)}
                     copied={copiedId === message.id}
                     duplicates={duplicatesByMessage?.[message.id]}
+                    superseded={supersededByMessage?.[message.id]}
                     conflicts={conflictsByMessage?.[message.id]}
                     onWriteToCalendar={
                       onWriteToCalendar ? () => onWriteToCalendar(message) : undefined

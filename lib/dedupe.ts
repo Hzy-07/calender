@@ -543,6 +543,69 @@ function compareIds(a: string, b: string): number {
 }
 
 /**
+ * 跨消息冲突：本次解析的每个事件，与更早消息里的事件比较时间重叠。
+ * 与 `findInternalConflicts` 的区别：结果按「当前事件」聚合，只给出重叠最长的那条，
+ * 便于在界面上写成「与「XX」时间重叠 N 分钟」。
+ * 全天事件不参与（和批内冲突保持一致）。
+ */
+export interface PriorConflictHit {
+  eventId: string;
+  otherTitle: string;
+  otherStartAt: string;
+  overlapMinutes: number;
+}
+
+export function findConflictsWithPrior(
+  events: ParsedEvent[],
+  prior: ParsedEvent[],
+  opts?: { minOverlapMinutes?: number },
+): PriorConflictHit[] {
+  const minOverlap =
+    typeof opts?.minOverlapMinutes === "number" && Number.isFinite(opts.minOverlapMinutes)
+      ? opts.minOverlapMinutes
+      : DEFAULT_MIN_OVERLAP_MINUTES;
+
+  interface Span {
+    event: ParsedEvent;
+    start: number;
+    end: number;
+  }
+
+  const toSpan = (event: ParsedEvent): Span | null => {
+    if (event.allDay) return null;
+    const start = toDate(event.startAt);
+    if (!start) return null;
+    const startMs = start.getTime();
+    const end = event.endAt ? toDate(event.endAt) : null;
+    return { event, start: startMs, end: end ? end.getTime() : startMs + 60 * MINUTE_MS };
+  };
+
+  const priorSpans = prior.map(toSpan).filter((span): span is Span => Boolean(span));
+  const best = new Map<string, PriorConflictHit>();
+
+  for (const event of events) {
+    const span = toSpan(event);
+    if (!span) continue;
+    for (const other of priorSpans) {
+      const overlapMs = Math.min(span.end, other.end) - Math.max(span.start, other.start);
+      if (overlapMs <= 0) continue;
+      if (!(overlapMs / MINUTE_MS > minOverlap)) continue;
+      const overlapMinutes = Math.round(overlapMs / MINUTE_MS);
+      const current = best.get(event.id);
+      if (current && current.overlapMinutes >= overlapMinutes) continue;
+      best.set(event.id, {
+        eventId: event.id,
+        otherTitle: other.event.title || "未命名日程",
+        otherStartAt: other.event.startAt,
+        overlapMinutes,
+      });
+    }
+  }
+
+  return [...best.values()].sort((a, b) => b.overlapMinutes - a.overlapMinutes);
+}
+
+/**
  * 找出同一批解析结果内部互相重叠的定时事件对（不含全天事件）。
  * 重叠时长 > minOverlapMinutes 才输出；aId < bId，结果按 aId、bId 排序。
  * @param events 待检查的日程

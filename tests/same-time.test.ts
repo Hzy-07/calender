@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { findDuplicates, findInternalConflicts } from "../lib/dedupe";
+import { findConflictsWithPrior, findDuplicates, findInternalConflicts } from "../lib/dedupe";
 import type { ExistingEvent, ParsedEvent } from "../lib/types";
 
 function parsed(overrides: Partial<ParsedEvent> = {}): ParsedEvent {
@@ -55,15 +55,26 @@ describe("同一时间两个会议", () => {
     expect(pairs[0].overlapMinutes).toBeGreaterThan(0);
   });
 
-  it("分属两条消息 → 跨消息不检测冲突（当前行为），两条都保留在日历里", () => {
-    // page.tsx 的 conflictsByMessage 是按 message.events 逐条消息计算的
-    expect(findInternalConflicts([meetingA])).toEqual([]);
-    expect(findInternalConflicts([meetingB])).toEqual([]);
+  it("分属两条消息 → 与更早消息交叉比对，能提示冲突", () => {
+    const hits = findConflictsWithPrior([meetingB], [meetingA], { minOverlapMinutes: 1 });
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ eventId: "e2", otherTitle: "产品评审" });
+    expect(hits[0].overlapMinutes).toBeGreaterThan(0);
     // 日历预览对所有消息 flatMap → 两条都会出现
     expect([meetingA, meetingB].map((event) => event.startAt)).toEqual([
       "2026-11-30T20:00:00+08:00",
       "2026-11-30T20:00:00+08:00",
     ]);
+  });
+
+  it("时间不重叠时不会跨消息误报", () => {
+    const later = parsed({ id: "e9", title: "复盘", startAt: "2026-11-30T22:00:00+08:00", endAt: "2026-11-30T22:30:00+08:00" });
+    expect(findConflictsWithPrior([later], [meetingA], { minOverlapMinutes: 1 })).toEqual([]);
+  });
+
+  it("全天事件不参与冲突（和批内规则一致）", () => {
+    const allDay = parsed({ id: "e8", title: "全天活动", startAt: "2026-11-30", endAt: null, allDay: true });
+    expect(findConflictsWithPrior([allDay], [meetingA])).toEqual([]);
   });
 
   it("标题不同 → 即使时间相同也不会被判成重复，可以同时导出", () => {

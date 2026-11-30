@@ -92,7 +92,7 @@ android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
 - 评测基线（2026-11-30）：`deepseek-chat` 跑完 15 条 dev 样本——召回 91.7%、误添加 0%、开始时间 90.9%；标题规则迭代后**标题正确率 45.5% → 81.8%**，剩余 3 条是标注与原文不一致（见 eval/README.md）
 - 通知桥加固（2026-11-30）：历史落盘 + SSE 实时推送；采集不再依赖 3 秒轮询，窗口最小化也能即时解析
 - 构建隔离（2026-11-30）：`npm run dev` 用 `.next-dev`，`build` / `build:webview` 用 `.next`，构建不再覆盖 dev 缓存（此前每次构建后 dev 都会 500，需要重启）
-- 验证：单测 **261 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（2026-10-26 基线，需本机 Chrome，之后未复跑）；生产构建 `/` 路由 62.8 kB、**First Load JS 166 kB**（2026-11-30 复测；10-26 基线 57.8 / 161），首屏约 390 ms
+- 验证：单测 **278 用例全绿**（含 `ics-import` 26、`dedupe` 35、`calendar-contract` 21、`native-insert` 7、`calendar-grid` 31）；E2E **23/23** 场景通过（2026-10-26 基线，需本机 Chrome，之后未复跑）；生产构建 `/` 路由 62.8 kB、**First Load JS 166 kB**（2026-11-30 复测；10-26 基线 57.8 / 161），首屏约 390 ms
 - 实现偏离：前端底座由「fork NextChat v2.16.1」改为选型文档预留的回退项「自研极简 Next.js 对话壳」，原因与差异见 [docs/web-demo-implementation.md](./docs/web-demo-implementation.md) 第 2 节
 - 无账号设备可写（A5，2026-10-30）：设备上没有可写日历时自动创建 `ACCOUNT_TYPE_LOCAL` 本地日历「日程 Agent」（桥接口 `calendar.ensure`，见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.6），**不需要 Google 账号、不需要 GMS、不联网**；已在未登录任何账号的 API 37 模拟器上跑通「写 2 条 → 回读核对通过 → 重复添加判「已存在」且默认不勾选」
 - 可选写入目标日历（A6，2026-10-30）：设置新增「写入日历 → 目标日历」下拉（`calendar.list` 桥），可选「自动」或任意可写日历并记住选择；选具体日历后写入不再走自动建日历逻辑（见 [docs/android-m1-plan.md](./docs/android-m1-plan.md) §7.7）
@@ -100,5 +100,5 @@ android\build-apk.bat            # 自动定位 JDK/SDK 并 assembleDebug
 - 日历预览（2026-10-30，Web + 壳共用）：顶栏「日历」进入月 / 3 日 / 日三种视图（对齐 Google 日历版式：月网格 6×7 + 日程 chip + 「还有 N 项」、时间轴带全天行与红色「现在」线、`‹ 今天 ›` 翻页、视图分段切换）；数据 = 本次会话解析结果（蓝）+ 系统日历（绿）+ `.ics` 快照（橙），纯逻辑在 `lib/calendar-grid.ts`（见 [docs/calendar-preview.md](./docs/calendar-preview.md)）
 - 事件详情 → 分屏编辑（2026-10-30）：点预览里的日程 chip / 时间块弹详情卡片（时间、地点、来源）；「在对话中编辑」切成**上半日历 / 下半对话**，引用条显示当前编辑的事件，输入框预填 `修改这个事件：「标题」，<时间>，地点：X。改成：`，补完「改成…」发送即可让模型改期/改地点（见 [docs/calendar-preview.md](./docs/calendar-preview.md) §4.1）
 - 后续：Android 壳（WebView 复用 demo）+ `CalendarContract` 实时读日历查重 + 分享/剪贴板自动采集（内测版才加通知监听），见 [docs/input-routes.md](./docs/input-routes.md) 第 8 节分期
-- 已知问题（2026-11-30）：**改期不会替换旧日程**——「今晚 8 点开会」后再发「改到 7 点」，两条会同时留在日历里，需要手动删掉旧条目；复现、根因与修法见 [docs/known-issues.md](./docs/known-issues.md) KI-1，当前行为由 `tests/reschedule.test.ts` 锁定
+- 改期与冲突（2026-11-30）：后一条消息含「改到/改期/推迟」且同标题 → 旧日程标「已被改期」并默认不勾选（手动可重勾）；跨消息的同时间事件会提示「时间重叠 N 分钟」；同批到达的多条通知按队列依次自动解析。KI-1/KI-2/KI-3 均已在 [docs/known-issues.md](./docs/known-issues.md) 关闭
 - 剩余待定：M0 工期/人力（D32）、正式品牌名、公网部署时点（公网前需补上传前告知与密钥扫描）

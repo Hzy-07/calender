@@ -44,6 +44,8 @@ export interface CalendarTableProps {
    * 有值表示日历中已存在：行内显示「已存在」，导出的 .ics 会跳过这些行。
    */
   duplicates?: Record<string, DuplicateRef>;
+  /** 已被后续「改期」消息覆盖的旧日程（eventId → 新日程信息） */
+  superseded?: Record<string, { title: string; newStartAt: string }>;
   /**
    * 本次解析结果内部的时间重叠（eventId → 人话描述，如「与「大学英语」重叠 30 分钟」）。
    * 只提示、不阻止导出——冲突不等于重复，用户自己判断要不要改时间。
@@ -141,6 +143,7 @@ export default function CalendarTable({
   onCopyMarkdown,
   copied = false,
   duplicates,
+  superseded,
   conflicts,
   onWriteToCalendar,
   writing = false,
@@ -149,6 +152,10 @@ export default function CalendarTable({
   const duplicateCount = useMemo(
     () => (duplicates ? Object.keys(duplicates).length : 0),
     [duplicates],
+  );
+  const supersededCount = useMemo(
+    () => (superseded ? Object.keys(superseded).length : 0),
+    [superseded],
   );
   const conflictCount = useMemo(
     () => (conflicts ? Object.keys(conflicts).length : 0),
@@ -186,12 +193,13 @@ export default function CalendarTable({
     const score = minConfidence(event);
     const inferredLabels = inferredFieldLabels(event);
     const duplicate = duplicates?.[event.id];
+    const supersededInfo = superseded?.[event.id];
     const conflict = conflicts?.[event.id];
     return (
       <tr
         key={event.id}
         className={
-          duplicate
+          duplicate || supersededInfo
             ? `${styles.rowDuplicate} ${event.needsConfirm ? styles.rowNeedsConfirm : ""}`.trim()
             : event.needsConfirm
               ? styles.rowNeedsConfirm
@@ -234,6 +242,15 @@ export default function CalendarTable({
                 )}%，规则 ${duplicate.reason}）`}
               >
                 已存在
+              </span>
+            ) : null}
+            {supersededInfo ? (
+              <span
+                className={`badge badge-warn ${styles.duplicateBadge}`}
+                data-testid="superseded-badge"
+                title={`已被「${supersededInfo.title}」改期到 ${supersededInfo.newStartAt}`}
+              >
+                已被改期
               </span>
             ) : null}
             {conflict ? (
@@ -329,6 +346,15 @@ export default function CalendarTable({
           </strong>{" "}
           条需确认
         </span>
+        {supersededCount > 0 ? (
+          <span
+            className="badge badge-warn"
+            data-testid="table-superseded-summary"
+            title="这些日程已被后续消息改期；默认不勾选，需要的话可以手动重新勾选"
+          >
+            已被改期 {supersededCount} 条
+          </span>
+        ) : null}
         {duplicateCount > 0 ? (
           <span
             className="badge badge-warn"
