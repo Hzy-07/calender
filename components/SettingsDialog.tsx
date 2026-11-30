@@ -167,6 +167,7 @@ export default function SettingsDialog({
     setTestResult(null);
     testSeq.current += 1;
     // settings 只在打开瞬间取值，避免父级重渲染打断输入
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   /* Esc 关闭 + 焦点归还 + 背景滚动锁定 */
