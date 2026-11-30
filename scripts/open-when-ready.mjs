@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 
-const PORT = 3000;
+// 端口由 启动.bat 探测后通过 AGENT_PORT 传入（3000 被占时会是 3001…），默认 3000
+const PORT = Number(process.env.AGENT_PORT ?? 3000) || 3000;
 const URL = `http://localhost:${PORT}`;
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
